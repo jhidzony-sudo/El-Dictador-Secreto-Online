@@ -1,0 +1,21 @@
+{
+    "alert": {
+        "roles": {
+            "hitler": {
+                "1": "Ganas si eres elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
+                "2": "Pierdes si el tablero se llena de leyes democráticas o si eres ejecutado.",
+                "3": "Intenta ganarte la confianza de los demás y apóyate en los otros autoritarios para abrirte camino hacia el poder."
+            },
+            "fascist": {
+                "1": "Ganas si El Dictador es elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
+                "2": "Pierdes si el tablero se llena de leyes democráticas o si El Dictador es ejecutado.",
+                "3": "Aleja las sospechas de El Dictador y busca maneras de sembrar confusión en la partida."
+            },
+            "liberal": {
+                "1": "Ganas si el tablero se llena de leyes democráticas, o si El Dictador es ejecutado.",
+                "2": "Pierdes si el tablero se llena de leyes autoritarias, o si El Dictador es elegido canciller después de que se aprueben 3 leyes autoritarias.",
+                "3": "Mantén los ojos abiertos y observa acciones sospechosas. ¡Descubre a El Dictador y recuerda que cualquiera podría estar mintiendo!"
+            }
+        }
+    }
+}
