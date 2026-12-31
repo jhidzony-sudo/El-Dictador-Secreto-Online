@@ -122,15 +122,9 @@ public class SecretHitlerServer {
         // Only initialize Javalin communication after the database has been queried.
         Javalin serverApp = Javalin.create(config -> {
             config.plugins.enableCors(cors -> {
-                if (ApplicationConfig.DEBUG) {
-                    cors.add(it -> {
-                        it.anyHost();
-                    });
-                } else {
-                    cors.add(it -> {
-                        it.allowHost("https://secret-hitler.online");
-                    });
-                }
+                cors.add(it -> {
+                    it.anyHost();
+                });
             });
         }).start(getHerokuAssignedPort());
 
@@ -541,6 +535,7 @@ public class SecretHitlerServer {
             return;
         }
         logger.debug("SUCCESS");
+        ctx.enableAutomaticPings();
         lobby.addUser(ctx, name);
         userToLobby.put(ctx, lobby); // keep track of which lobby this connection is in.
         lobby.updateAllUsers();

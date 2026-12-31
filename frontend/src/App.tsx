@@ -273,9 +273,9 @@ class App extends Component<{}, AppState> {
       SERVER_ADDRESS_HTTP +
         CHECK_LOGIN +
         "?name=" +
-        encodeURI(name) +
+        encodeURIComponent(name) +
         "&lobby=" +
-        encodeURI(lobby)
+        encodeURIComponent(lobby)
     );
   }
 
@@ -755,7 +755,7 @@ class App extends Component<{}, AppState> {
       return (
         <Player
           key={i}
-          name={i === 0 ? name : name + " [Anfitrión]"}
+          name={i === 0 ? name + " [Anfitrión]" : name}
           showRole={false}
           icon={this.state.icons[name]}
           isBusy={this.state.icons[name] === defaultPortrait}
