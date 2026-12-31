@@ -17,7 +17,7 @@ import {
 } from "../constants";
 import "./PlayerDisplay.css";
 import { GameState, Role } from "../types";
-import { doesHitlerKnowFascists, isVictoryState } from "../utils";
+import { doesHitlerKnowFascists, getMatchDictator, isVictoryState } from "../utils";
 
 // <editor-fold desc="Player Filters">
 
@@ -298,6 +298,7 @@ export default function PlayerDisplay(
                 props.showBusy
               } // Do not show while voting.
               role={playerData[PLAYER_IDENTITY]}
+              dictatorName={getMatchDictator(props.gameState.playerOrder)}
               showRole={shouldShowRole(props.gameState, playerName)}
               highlight={playerName === props.user}
               disabled={disabled}

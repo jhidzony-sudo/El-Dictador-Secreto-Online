@@ -7,6 +7,7 @@ import {
   DISABLE_TERM_LIMITED_PLAYERS,
 } from "../player/PlayerDisplay";
 import { GameState, SendWSCommand, WSCommandType } from "../types";
+import { getMatchDictator } from "../utils";
 
 type AllowedWSCommandTypes =
   | WSCommandType.NOMINATE_CHANCELLOR
@@ -92,7 +93,8 @@ export const SelectNominationPrompt = (
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
-  let shouldFascistVictoryWarningBeShown = gameState.fascistPolicies >= 3;
+  const shouldFascistVictoryWarningBeShown = gameState.fascistPolicies >= 3;
+  const dictatorName = getMatchDictator(gameState.playerOrder);
 
   return (
     <SelectPlayerPrompt
@@ -111,8 +113,7 @@ export const SelectNominationPrompt = (
               className="left-align highlight"
               hidden={!shouldFascistVictoryWarningBeShown}
             >
-              ¡Los autoritarios ganarán si El Dictador es nominado y elegido
-              Canciller!
+              {`¡Los autoritarios ganarán si ${dictatorName} es nominado y elegido Canciller!`}
             </p>
           </div>
         );
@@ -137,6 +138,7 @@ export const SelectInvestigationPrompt = (
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
+  const dictatorName = getMatchDictator(gameState.playerOrder);
   return (
     <SelectPlayerPrompt
       user={user}
@@ -150,9 +152,7 @@ export const SelectInvestigationPrompt = (
         return (
           <>
             <p className={"left-align"}>
-              Elige a un jugador para investigar su afiliación. Sabrás si
-              pertenece al partido Demócrata o Autoritario, pero no su rol
-              específico (por ejemplo, El Dictador).
+              {`Elige a un jugador para investigar su afiliación. Sabrás si pertenece al partido Demócrata o Autoritario, pero no su rol específico (por ejemplo, ${dictatorName}).`}
             </p>
             <p className={"left-align"}>
               Los jugadores que ya fueron investigados no pueden volver a ser
@@ -194,6 +194,7 @@ export const SelectExecutionPrompt = (
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
+  const dictatorName = getMatchDictator(gameState.playerOrder);
   return (
     <SelectPlayerPrompt
       user={user}
@@ -211,8 +212,7 @@ export const SelectExecutionPrompt = (
               votar ni postularse para un cargo.
             </p>
             <p className={"left-align highlight"}>
-              La partida termina y los demócratas ganan si El Dictador es
-              ejecutado.
+              {`La partida termina y los demócratas ganan si ${dictatorName} es ejecutado.`}
             </p>
           </>
         );

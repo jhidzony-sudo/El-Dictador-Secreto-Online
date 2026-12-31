@@ -12,6 +12,7 @@ import RoleFascist3 from "../assets/role-fascist-3.png";
 
 import "./RoleAlert.css";
 import { GameState, Role } from "../types";
+import { getMatchDictator } from "../utils";
 
 const LiberalImages = [
   RoleLiberal1,
@@ -30,9 +31,6 @@ const LiberalImagesAltText = [
   "Tu rol secreto es DEMÓCRATA. La carta muestra una mujer con sombrero de sol sonriendo.",
 ];
 const HitlerImages = [RoleHitler];
-const HitlerImagesAltText = [
-  "Tu rol secreto es EL DICTADOR. La carta muestra un cocodrilo en traje militar mirando fijamente.",
-];
 const FascistImages = [RoleFascist1, RoleFascist2, RoleFascist3];
 const FascistImagesAltText = [
   "Tu rol secreto es AUTORITARIO. La carta muestra una serpiente con traje lleno de medallas militares.",
@@ -40,30 +38,14 @@ const FascistImagesAltText = [
   "Tu rol secreto es AUTORITARIO. La carta muestra una iguana en uniforme militar mostrando los colmillos.",
 ];
 
-const LiberalText = [
-  "Ganas si el tablero se llena de leyes democráticas, o si El Dictador es ejecutado.",
-  "Pierdes si el tablero se llena de leyes autoritarias, o si El Dictador es elegido canciller después de que se aprueben 3 leyes autoritarias.",
-  "Mantén los ojos abiertos y observa acciones sospechosas. ¡Descubre a El Dictador y recuerda que cualquiera podría estar mintiendo!",
-];
-const FascistText = [
-  "Ganas si El Dictador es elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
-  "Pierdes si el tablero se llena de leyes democráticas o si El Dictador es ejecutado.",
-  "Aleja las sospechas de El Dictador y busca maneras de sembrar confusión en la partida.",
-];
-const HitlerText = [
-  "Ganas si eres elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
-  "Pierdes si el tablero se llena de leyes democráticas o si eres ejecutado.",
-  "Intenta ganarte la confianza de los demás y apóyate en los otros autoritarios para abrirte camino hacia el poder.",
-];
-
-const formatRoleName = (role?: Role): string => {
+const formatRoleName = (role: Role | undefined, dictatorName: string): string => {
   switch (role) {
     case Role.LIBERAL:
       return "DEMÓCRATA";
     case Role.FASCIST:
       return "AUTORITARIO";
     case Role.HITLER:
-      return "EL DICTADOR";
+      return `EL DICTADOR (${dictatorName.toUpperCase()})`;
     default:
       return "";
   }
@@ -87,7 +69,7 @@ type RoleAlertProps = {
  *      - {@code onClick} [()]: The callback function for when confirmation button ("ENTENDIDO") is pressed.
  */
 class RoleAlert extends Component<RoleAlertProps> {
-  getRoleImageAndAlt(): { image: string; alt: string } {
+  getRoleImageAndAlt(dictatorName: string): { image: string; alt: string } {
     let images: string[];
     let imageAlts: string[];
     switch (this.props.role) {
@@ -101,7 +83,9 @@ class RoleAlert extends Component<RoleAlertProps> {
         break;
       default: // Hitler / El Dictador
         images = HitlerImages;
-        imageAlts = HitlerImagesAltText;
+        imageAlts = [
+          `Tu rol secreto es EL DICTADOR (${dictatorName}). La carta muestra un cocodrilo en traje militar mirando fijamente.`,
+        ];
     }
     const playerIndex = this.props.gameState.playerOrder.indexOf(
       this.props.name
@@ -115,20 +99,33 @@ class RoleAlert extends Component<RoleAlertProps> {
   }
 
   render() {
-    let roleText = HitlerText;
+    const dictatorName = getMatchDictator(this.props.gameState.playerOrder);
+    let roleText = [
+      "Ganas si eres elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
+      "Pierdes si el tablero se llena de leyes democráticas o si eres ejecutado.",
+      "Intenta ganarte la confianza de los demás y apóyate en los otros autoritarios para abrirte camino hacia el poder.",
+    ];
     if (this.props.role === Role.FASCIST) {
-      roleText = FascistText;
+      roleText = [
+        `Ganas si ${dictatorName} es elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.`,
+        `Pierdes si el tablero se llena de leyes democráticas o si ${dictatorName} es ejecutado.`,
+        `Aleja las sospechas de ${dictatorName} y busca maneras de sembrar confusión en la partida.`,
+      ];
     } else if (this.props.role === Role.LIBERAL) {
-      roleText = LiberalText;
+      roleText = [
+        `Ganas si el tablero se llena de leyes democráticas, o si ${dictatorName} es ejecutado.`,
+        `Pierdes si el tablero se llena de leyes autoritarias, o si ${dictatorName} es elegido canciller después de que se aprueben 3 leyes autoritarias.`,
+        `Mantén los ojos abiertos y observa acciones sospechosas. ¡Descubre a ${dictatorName} y recuerda que cualquiera podría estar mintiendo!`,
+      ];
     }
 
-    const { image, alt } = this.getRoleImageAndAlt();
+    const { image, alt } = this.getRoleImageAndAlt(dictatorName);
 
     return (
       <div>
         <div>
           <h2 id="alert-header" className={"left-align"}>
-            ERES: {formatRoleName(this.props.role)}
+            ERES: {formatRoleName(this.props.role, dictatorName)}
           </h2>
           <img id="role" src={image} alt={alt} />
 

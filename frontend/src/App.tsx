@@ -93,6 +93,7 @@ import {
   WSCommand,
   WSCommandType,
 } from "./types";
+import { getMatchDictator } from "./utils";
 
 const EVENT_BAR_FADE_OUT_DURATION = 500;
 const CUSTOM_ALERT_FADE_DURATION = 1000;
@@ -1399,6 +1400,7 @@ class App extends Component<{}, AppState> {
             });
           }
 
+          const dictatorName = getMatchDictator(newState.playerOrder);
           if (fascistVictoryElection || fascistVictoryPolicy) {
             players = fascistPlayers.concat(liberalPlayers);
             headerImage = VictoryFascistHeader;
@@ -1407,8 +1409,7 @@ class App extends Component<{}, AppState> {
             if (fascistVictoryPolicy) {
               victoryMessage = "¡Los autoritarios promulgaron seis leyes!";
             } else if (fascistVictoryElection) {
-              victoryMessage =
-                "¡Los autoritarios eligieron a El Dictador como canciller!";
+              victoryMessage = `¡Los autoritarios eligieron a ${dictatorName} como canciller!`;
             }
           } else {
             players = liberalPlayers.concat(fascistPlayers);
@@ -1418,7 +1419,7 @@ class App extends Component<{}, AppState> {
             if (liberalVictoryPolicy) {
               victoryMessage = "¡Los demócratas promulgaron cinco leyes!";
             } else if (liberalVictoryExecution) {
-              victoryMessage = "¡Los demócratas ejecutaron a El Dictador!";
+              victoryMessage = `¡Los demócratas ejecutaron a ${dictatorName}!`;
             }
           }
           if (DEBUG) {

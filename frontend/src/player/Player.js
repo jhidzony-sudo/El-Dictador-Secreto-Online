@@ -58,7 +58,7 @@ class Player extends Component {
     capitalizeFirstOnly(text) {
         if (text === LIBERAL) return "Demócrata";
         if (text === FASCIST) return "Autoritario";
-        if (text === HITLER) return "El Dictador";
+        if (text === HITLER) return this.props.dictatorName || "El Dictador";
         return text.charAt(0).toUpperCase() + text.toLowerCase().substr(1);
     }
 
@@ -223,6 +223,7 @@ Player.defaultProps = {
     isBusy: false,
     name: "Nombre",
     role: "FASCIST",
+    dictatorName: "El Dictador",
     showRole: true,
     disabled: false,
     disabledText: "EJECUTADO",
@@ -239,6 +240,7 @@ Player.propTypes = {
     isBusy: PropTypes.bool,
     name: PropTypes.string,
     role: PropTypes.string,
+    dictatorName: PropTypes.string,
     showRole: PropTypes.bool,
     disabled: PropTypes.bool,
     disabledText: PropTypes.string,

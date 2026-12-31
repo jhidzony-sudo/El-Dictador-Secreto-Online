@@ -13,6 +13,7 @@ import YesVote from "../assets/vote-yes.png";
 import NoVote from "../assets/vote-no.png";
 import Player from "../player/Player";
 import { GameState, Role, SendWSCommand, WSCommandType } from "../types";
+import { getMatchDictator } from "../utils";
 
 type VotingPromptProps = {
   gameState: GameState;
@@ -90,6 +91,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
   }
 
   render() {
+    let dictatorName = getMatchDictator(this.props.gameState.playerOrder);
     let chancellorName = this.props.gameState[PARAM_CHANCELLOR];
     let shouldShowChancellorRole = this.shouldChancellorRoleBeShown();
     let chancellorRole =
@@ -106,6 +108,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                 name={chancellorName}
                 showRole={shouldShowChancellorRole}
                 role={chancellorRole}
+                dictatorName={dictatorName}
                 style={{ marginRight: "10px" }}
                 icon={this.props.gameState.icon[chancellorName]}
               />
@@ -126,9 +129,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                                       such as if fascists can win the game or if the voting tracker will hit the end. */}
               {this.props.gameState.fascistPolicies >= 3 && (
                 <p className="highlight left-align">
-                  {
-                    "¡Los autoritarios ganarán si El Dictador es elegido canciller!"
-                  }
+                  {`¡Los autoritarios ganarán si ${dictatorName} es elegido canciller!`}
                 </p>
               )}
               {this.props.gameState.electionTracker === 2 && (
