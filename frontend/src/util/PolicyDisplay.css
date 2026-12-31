@@ -1,14 +1,29 @@
 @import '../variables.css';
 
+#legislative-policy-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0;
+}
+
 #legislative-policy {
-    width: 20vmin;
-    margin: 10px;
-    border-radius: 8%/6%;
+    width: clamp(86px, 20vmin, 140px);
+    max-width: 30%;
+    height: auto;
+    margin: 0;
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44);
 }
 
 #legislative-button-container {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: center;
+    gap: 10px;
     width: 100%;
+    margin-top: 10px;
 }

@@ -1,30 +1,9 @@
 @import './variables.css';
 
 #login-page-carousel-container {
-    background-color: var(--backgroundDark);
+    background-color: var(--bgBoardBand);
     padding-top: 20px;
-}
-
-#login-page-description-container {
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    align-content: center;
-}
-
-#login-page-gif-container {
-    display: inline-block;
-    align-items: center;
-    vertical-align: middle;
-    justify-content: center;
-    background-color: #69645e;
-    width: 100%;
-    margin: 10px 0;
-}
-
-#login-page-gif {
-    width: 60vmin;
-    margin: 10px;
+    border-top: 1px solid var(--borderSubtle);
 }
 
 #login-page-description-container {
@@ -32,7 +11,25 @@
     flex: auto;
     width: 100%;
     align-items: center;
-    align-content: center;
+    justify-content: center;
+}
+
+#login-page-gif-container {
+    display: inline-block;
+    align-items: center;
+    vertical-align: middle;
+    justify-content: center;
+    background-color: var(--bgSurface);
+    border-top: 1px solid var(--borderSubtle);
+    border-bottom: 1px solid var(--borderSubtle);
+    width: 100%;
+    margin: 10px 0;
+}
+
+#login-page-gif {
+    width: min(84vw, 480px);
+    margin: 12px;
+    border-radius: var(--radiusMd);
 }
 
 #login-page-description-text-header {
@@ -40,11 +37,12 @@
 }
 
 #login-page-description-text {
-    width: 80vmin;
+    width: min(88vw, 620px);
     font-weight: 400;
-    line-height: 1.5;
+    line-height: 1.6;
     text-align: left;
-    margin: 10px;
+    margin: 10px auto;
+    color: var(--textSecondary);
 }
 
 #login-page-description-text-container {

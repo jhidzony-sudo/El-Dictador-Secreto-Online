@@ -1,9 +1,9 @@
-export const enum PolicyType {
+export enum PolicyType {
   LIBERAL = "LIBERAL",
   FASCIST = "FASCIST",
 }
 
-export const enum Role {
+export enum Role {
   LIBERAL = "LIBERAL",
   FASCIST = "FASCIST",
   HITLER = "HITLER",

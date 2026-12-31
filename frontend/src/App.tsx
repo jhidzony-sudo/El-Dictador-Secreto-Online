@@ -1,20 +1,20 @@
 import React, { Component } from "react";
-import ReactGA from "react-ga";
 import "./App.css";
 import "./Lobby.css";
 import "./fonts.css";
-import MaxLengthTextField from "./util/MaxLengthTextField";
+import "./components/ModernUI.css";
+
 import CustomAlert from "./custom-alert/CustomAlert";
 import RoleAlert from "./custom-alert/RoleAlert";
 import EventBar from "./event-bar/EventBar";
 
-// TODO: replace constants with enums from types
 import {
   PAGE,
   MAX_FAILED_CONNECTIONS,
   SERVER_ADDRESS_HTTP,
   NEW_LOBBY,
   CHECK_LOGIN,
+  LOBBY_STATUS,
   SERVER_ADDRESS,
   WEBSOCKET,
   PARAM_USERNAMES,
@@ -30,6 +30,9 @@ import {
   PACKET_GAME_STATE,
   PACKET_INVESTIGATION,
   PACKET_OK,
+  PACKET_PRIVATE_VIEW,
+  PACKET_PIN_ERROR,
+  PACKET_ERROR,
   STATE_SETUP,
   STATE_POST_LEGISLATIVE,
   STATE_LEGISLATIVE_PRESIDENT_VETO,
@@ -50,6 +53,8 @@ import {
   SERVER_PING,
   PARAM_ICON,
   PARAM_INVESTIGATION,
+  STORAGE_SEEN_GUIDE_KEY,
+  MAX_PLAYERS,
 } from "./constants";
 
 import PlayerDisplay, {
@@ -80,20 +85,37 @@ import VictoryFascistHeader from "./assets/victory-fascist-header.png";
 import VictoryLiberalHeader from "./assets/victory-liberal-header.png";
 import IconSelection from "./custom-alert/IconSelection";
 import HelmetMetaData from "./util/HelmetMetaData";
-import { defaultPortrait } from "./assets";
-import Player from "./player/Player";
+import portraits, { defaultPortrait } from "./assets";
 import LoginPageContent from "./LoginPageContent";
 import Cookies from "js-cookie";
-import AnnouncementBox from "./util/AnnouncementBox";
+
+import QrCodeSvg from "./components/QrCodeSvg";
+import HowToPlayModal from "./components/HowToPlayModal";
+import SessionResumeCard from "./components/SessionResumeCard";
+import LocalPlayerSetupModal from "./components/LocalPlayerSetupModal";
+import TableActionDock from "./components/TableActionDock";
+import PinPadModal, {
+  TableInvestigationResult,
+} from "./components/PinPadModal";
+
 import {
   GameState,
   LobbyState,
+  LobbyStatusResponse,
+  PrivateViewPacket,
   Role,
   ServerRequestPayload,
+  StoredSession,
   WSCommand,
   WSCommandType,
 } from "./types";
-import { getMatchDictator } from "./utils";
+import {
+  clearStoredSession,
+  getMatchDictator,
+  isVictoryState,
+  loadStoredSession,
+  saveStoredSession,
+} from "./utils";
 
 const EVENT_BAR_FADE_OUT_DURATION = 500;
 const CUSTOM_ALERT_FADE_DURATION = 1000;
@@ -130,33 +152,70 @@ if (DEBUG) {
   console.warn("Running in debug mode.");
 }
 
-// TODO: Turn App into a functional component
-// TODO: Refactor out pages into separate components
-// TODO: Refactor out AnimationQueue
+type HomeTab = "create" | "join";
 
-// TODO: Remove this type and replace with actual state variables.
 type AppState = {
   page: PAGE;
+  homeTab: HomeTab;
+  showGuide: boolean;
+  isFirstVisitGuide: boolean;
+
+  // Home form state
   joinName: string;
   joinLobby: string;
   joinError: string;
+  hostAlsoPlays: boolean;
   createLobbyName: string;
+  hostPin: string;
+  showHostPin: boolean;
   createLobbyError: string;
+  creatingLobby: boolean;
+
+  // Auto-resume banner state
+  resumeSession: StoredSession | null;
+  resumeStatus: LobbyStatusResponse | null;
+  resumingSession: boolean;
+
+  // Active session identity
+  isTableMode: boolean;
+  tableToken: string;
+  sessionToken: string;
+  expiresAt: number;
   name: string;
   lobby: string;
   lobbyFromURL: boolean;
+
+  // Lobby state
   usernames: string[];
   icons: { [key: string]: string };
+  localPlayers: string[];
+  disconnectedPlayers: string[];
+  showAddLocalModal: boolean;
+  editingIconForPlayer: string;
+
+  // Game state
   gameState: GameState;
-  /* Stores the last gameState[PARAM_STATE] value to check for changes. */
   lastState: any;
   liberalPolicies: number;
   fascistPolicies: number;
-  /*The position of the election tracker, ranging from 0 to 3.*/
   electionTracker: number;
   showVotes: boolean;
   drawDeckSize: number;
   discardDeckSize: number;
+
+  // Table Mode PIN privacy state
+  pinModalOpen: boolean;
+  pinTarget: string;
+  pinActionHint: string;
+  pinViewIntent: "ACTION" | "VIEW_ROLE";
+  pinUnlocking: boolean;
+  pinError: string;
+  pinErrorSeq: number;
+  privateView: PrivateViewPacket | null;
+  tableInvestigationResult: TableInvestigationResult | null;
+  awaitingTableInvestigation: boolean;
+
+  // UI feedback & animations
   snackbarMessage: string;
   showAlert: boolean;
   alertContent: JSX.Element;
@@ -168,16 +227,39 @@ type AppState = {
 
 const defaultAppState: AppState = {
   page: PAGE.LOGIN,
+  homeTab: "create",
+  showGuide: false,
+  isFirstVisitGuide: false,
+
   joinName: "",
   joinLobby: "",
   joinError: "",
+  hostAlsoPlays: true,
   createLobbyName: "",
+  hostPin: "",
+  showHostPin: false,
   createLobbyError: "",
-  name: "P1",
-  lobby: "AAAAAA",
+  creatingLobby: false,
+
+  resumeSession: null,
+  resumeStatus: null,
+  resumingSession: false,
+
+  isTableMode: false,
+  tableToken: "",
+  sessionToken: "",
+  expiresAt: 0,
+  name: "",
+  lobby: "",
   lobbyFromURL: false,
+
   usernames: [],
   icons: {},
+  localPlayers: [],
+  disconnectedPlayers: [],
+  showAddLocalModal: false,
+  editingIconForPlayer: "",
+
   gameState: DEFAULT_GAME_STATE,
   lastState: {},
   liberalPolicies: 0,
@@ -186,6 +268,18 @@ const defaultAppState: AppState = {
   showVotes: false,
   drawDeckSize: 17,
   discardDeckSize: 0,
+
+  pinModalOpen: false,
+  pinTarget: "",
+  pinActionHint: "",
+  pinViewIntent: "ACTION",
+  pinUnlocking: false,
+  pinError: "",
+  pinErrorSeq: 0,
+  privateView: null,
+  tableInvestigationResult: null,
+  awaitingTableInvestigation: false,
+
   snackbarMessage: "",
   showAlert: false,
   alertContent: <div />,
@@ -199,38 +293,53 @@ class App extends Component<{}, AppState> {
   websocket?: WebSocket = undefined;
   failedConnections: number = 0;
   pingInterval?: NodeJS.Timeout = undefined;
+  reconnectTimeout?: NodeJS.Timeout = undefined;
   reconnectOnConnectionClosed: boolean = true;
   snackbarMessages: number = 0;
   animationQueue: (() => void)[] = [];
   okMessageListeners: (() => void)[] = [];
   allAnimationsFinished: boolean = true;
   gameOver: boolean = false;
+  pendingHostLocalAdd: { name: string; pin: string } | null = null;
 
-  // noinspection DuplicatedCode
   constructor(props: any) {
     super(props);
 
-    let name = Cookies.get(COOKIE_NAME) ? Cookies.get(COOKIE_NAME) : "";
-    let lobby = Cookies.get(COOKIE_LOBBY) ? Cookies.get(COOKIE_LOBBY) : "";
+    const savedName = Cookies.get(COOKIE_NAME) || "";
+    const savedLobby = Cookies.get(COOKIE_LOBBY) || "";
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlLobby = urlParams.get("lobby");
+    const hasUrlLobby = Boolean(urlLobby && urlLobby.trim().length > 0);
+
+    let hasSeenGuide = false;
+    try {
+      hasSeenGuide =
+        window.localStorage.getItem(STORAGE_SEEN_GUIDE_KEY) === "1";
+    } catch (_e) {
+      hasSeenGuide = true;
+    }
 
     this.state = {
       ...defaultAppState,
-      joinName: name || "",
-      joinLobby: lobby || "",
-      createLobbyName: name || "",
+      homeTab: hasUrlLobby ? "join" : "create",
+      showGuide: !hasSeenGuide,
+      isFirstVisitGuide: !hasSeenGuide,
+      joinName: savedName,
+      joinLobby: hasUrlLobby
+        ? urlLobby!.trim().toUpperCase().slice(0, LOBBY_CODE_LENGTH)
+        : savedLobby,
+      lobbyFromURL: hasUrlLobby,
+      createLobbyName: savedName,
     };
 
-    // The website uses Google Analytics!
-    ReactGA.initialize("UA-166327773-1");
-    ReactGA.pageview("/");
-
-    // These are necessary for handling class fields safely (ex: websocket)
     this.onWebSocketClose = this.onWebSocketClose.bind(this);
-    this.tryOpenWebSocket = this.tryOpenWebSocket.bind(this);
+    this.openRemoteWebSocket = this.openRemoteWebSocket.bind(this);
+    this.openTableWebSocket = this.openTableWebSocket.bind(this);
     this.onClickLeaveLobby = this.onClickLeaveLobby.bind(this);
     this.onClickCopy = this.onClickCopy.bind(this);
     this.onClickStartGame = this.onClickStartGame.bind(this);
     this.sendWSCommand = this.sendWSCommand.bind(this);
+    this.sendDelegatedCommand = this.sendDelegatedCommand.bind(this);
     this.showSnackBar = this.showSnackBar.bind(this);
     this.onAnimationFinish = this.onAnimationFinish.bind(this);
     this.onGameStateChanged = this.onGameStateChanged.bind(this);
@@ -241,57 +350,228 @@ class App extends Component<{}, AppState> {
     this.showChangeIconAlert = this.showChangeIconAlert.bind(this);
     this.updateChangeIconAlert = this.updateChangeIconAlert.bind(this);
     this.onClickChangeIcon = this.onClickChangeIcon.bind(this);
+    this.handleLockTable = this.handleLockTable.bind(this);
+    this.handleAckRoleReveal = this.handleAckRoleReveal.bind(this);
+    this.handleSubmitPin = this.handleSubmitPin.bind(this);
+    this.handleCloseGuide = this.handleCloseGuide.bind(this);
+    this.handleResumeSession = this.handleResumeSession.bind(this);
+    this.handleDiscardSession = this.handleDiscardSession.bind(this);
 
-    // Ping the server to wake it up if it's not currently being used
-    // This reduces the delay users experience when starting lobbies
-    fetch(SERVER_ADDRESS_HTTP + SERVER_PING);
+    // Wake backend early
+    fetch(SERVER_ADDRESS_HTTP + SERVER_PING).catch(() => {});
+  }
+
+  componentDidMount() {
+    this.checkStoredSessionForResume();
+  }
+
+  componentWillUnmount() {
+    if (this.pingInterval) {
+      clearInterval(this.pingInterval);
+    }
+    if (this.reconnectTimeout) {
+      clearTimeout(this.reconnectTimeout);
+    }
+    if (this.websocket) {
+      this.reconnectOnConnectionClosed = false;
+      this.websocket.close();
+    }
+  }
+
+  /////////// Session Persistence & Resume
+
+  async checkStoredSessionForResume() {
+    const stored = loadStoredSession();
+    if (!stored) {
+      return;
+    }
+    if (stored.expiresAt && stored.expiresAt <= Date.now()) {
+      clearStoredSession();
+      return;
+    }
+    try {
+      const params = new URLSearchParams();
+      params.set("lobby", stored.lobby);
+      if (stored.mode === "table" && stored.tableToken) {
+        params.set("tableToken", stored.tableToken);
+      } else if (stored.mode === "remote" && stored.name) {
+        params.set("name", stored.name);
+        if (stored.sessionToken) {
+          params.set("token", stored.sessionToken);
+        }
+      } else {
+        clearStoredSession();
+        return;
+      }
+
+      const res = await fetch(
+        `${SERVER_ADDRESS_HTTP}${LOBBY_STATUS}?${params.toString()}`
+      );
+      if (!res.ok) {
+        return;
+      }
+      const data: LobbyStatusResponse = await res.json();
+      if (data.exists && data.canResume) {
+        this.setState({
+          resumeSession: stored,
+          resumeStatus: data,
+        });
+      } else {
+        clearStoredSession();
+      }
+    } catch (_err) {
+      // Ignore network hiccup on initial check
+    }
+  }
+
+  handleResumeSession() {
+    const session = this.state.resumeSession;
+    if (!session) return;
+    this.setState({ resumingSession: true });
+    if (session.mode === "table" && session.tableToken) {
+      this.openTableWebSocket(
+        session.lobby,
+        session.tableToken,
+        session.expiresAt
+      );
+    } else if (session.mode === "remote" && session.name) {
+      this.openRemoteWebSocket(
+        session.name,
+        session.lobby,
+        session.sessionToken
+      );
+    }
+  }
+
+  handleDiscardSession() {
+    clearStoredSession();
+    this.setState({
+      resumeSession: null,
+      resumeStatus: null,
+      resumingSession: false,
+    });
+  }
+
+  handleCloseGuide() {
+    try {
+      window.localStorage.setItem(STORAGE_SEEN_GUIDE_KEY, "1");
+    } catch (_e) {
+      // ignore
+    }
+    this.setState({ showGuide: false, isFirstVisitGuide: false });
   }
 
   /////////// Server Communication
-  // <editor-fold desc="Server Communication">
 
-  /**
-   * Attempts to request the server to create a new lobby and returns the response.
-   * @return {Promise<Response>}
-   */
-  async tryCreateLobby() {
-    return fetch(SERVER_ADDRESS_HTTP + NEW_LOBBY);
+  async tryCreateTableLobby(): Promise<Response> {
+    return fetch(SERVER_ADDRESS_HTTP + NEW_LOBBY + "?format=json");
   }
 
-  /**
-   * Checks if the login is valid.
-   * @param name the name of the user.
-   * @param lobby the lobby code.
-   * @return {Promise<Response>} The response from the server.
-   */
-  async tryLogin(name: string, lobby: string) {
-    ReactGA.event({
-      category: "Login Attempt",
-      action: "User attempted to provide login credentials to the server.",
-    });
-    return await fetch(
+  async tryLogin(name: string, lobby: string, token?: string) {
+    let url =
       SERVER_ADDRESS_HTTP +
-        CHECK_LOGIN +
-        "?name=" +
-        encodeURIComponent(name) +
-        "&lobby=" +
-        encodeURIComponent(lobby)
-    );
+      CHECK_LOGIN +
+      "?name=" +
+      encodeURIComponent(name) +
+      "&lobby=" +
+      encodeURIComponent(lobby);
+    if (token) {
+      url += "&token=" + encodeURIComponent(token);
+    }
+    return fetch(url);
   }
 
-  /**
-   * Attempts to open a WebSocket with the server.
-   * @param name the name of the user to connect with.
-   * @param lobby the lobby to connect with.
-   * @effects If a connection was successfully established, sets the state with the {@code name}, {@code lobby},
-   *          and {@code ws} parameters. The WebSocket has a message callback to this.onWebSocketMessage().
-   * @return {boolean} true if the connection was opened successfully. Otherwise, returns false.
-   */
-  tryOpenWebSocket(name: string, lobby: string) {
-    if (DEBUG) {
-      console.log("Opening connection with lobby: " + lobby);
-      console.log("Failed connections: " + this.failedConnections);
+  private attachWebSocket(ws: WebSocket, onOpenExtra?: () => void) {
+    this.websocket = ws;
+    this.reconnectOnConnectionClosed = true;
+
+    ws.onopen = () => {
+      this.failedConnections = 0;
+      if (onOpenExtra) {
+        onOpenExtra();
+      }
+    };
+    ws.onmessage = (msg) => this.onWebSocketMessage(msg);
+    ws.onclose = () => this.onWebSocketClose();
+
+    if (this.pingInterval) {
+      clearInterval(this.pingInterval);
     }
+    this.pingInterval = setInterval(() => {
+      if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
+        this.sendWSCommand({ command: WSCommandType.PING });
+      }
+    }, PING_INTERVAL);
+  }
+
+  private closeExistingWebSocket() {
+    if (this.reconnectTimeout) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = undefined;
+    }
+    if (this.websocket) {
+      this.websocket.onclose = () => {};
+      this.websocket.close();
+      this.websocket = undefined;
+    }
+  }
+
+  openTableWebSocket(lobby: string, tableToken: string, expiresAt?: number) {
+    const url =
+      WEBSOCKET_HEADER +
+      SERVER_ADDRESS +
+      WEBSOCKET +
+      "?lobby=" +
+      encodeURIComponent(lobby) +
+      "&mode=table&tableToken=" +
+      encodeURIComponent(tableToken);
+
+    this.closeExistingWebSocket();
+
+    const ws = new WebSocket(url);
+    const nextExpires = expiresAt || Date.now() + 15 * 60 * 1000;
+    saveStoredSession({
+      lobby,
+      mode: "table",
+      tableToken,
+      expiresAt: nextExpires,
+    });
+
+    if (this.state.page === PAGE.LOGIN) {
+      this.setState({ page: PAGE.LOBBY });
+    }
+    this.setState({
+      isTableMode: true,
+      tableToken,
+      sessionToken: "",
+      expiresAt: nextExpires,
+      name: "",
+      lobby,
+      usernames: [],
+      localPlayers: [],
+      disconnectedPlayers: [],
+      createLobbyError: "",
+      creatingLobby: false,
+      resumingSession: false,
+      resumeSession: null,
+      resumeStatus: null,
+    });
+
+    this.attachWebSocket(ws, () => {
+      if (this.pendingHostLocalAdd) {
+        const hostPlayer = this.pendingHostLocalAdd;
+        this.pendingHostLocalAdd = null;
+        this.sendWSCommand({
+          command: WSCommandType.ADD_LOCAL_PLAYER,
+          target: hostPlayer.name,
+          pin: hostPlayer.pin,
+        });
+      }
+    });
+    return true;
+  }
+
+  openRemoteWebSocket(name: string, lobby: string, sessionToken?: string) {
     let url =
       WEBSOCKET_HEADER +
       SERVER_ADDRESS +
@@ -300,117 +580,87 @@ class App extends Component<{}, AppState> {
       encodeURIComponent(name) +
       "&lobby=" +
       encodeURIComponent(lobby);
-    if (DEBUG) {
-      console.trace("TryOpenWebsocket URL: " + url);
+    if (sessionToken) {
+      url += "&token=" + encodeURIComponent(sessionToken);
     }
 
-    // Close existing websocket
-    if (this.websocket) {
-      // Clear onClose event to prevent reconnection
-      this.websocket.onclose = () => {};
-      this.websocket.close();
-      this.websocket = undefined;
+    this.closeExistingWebSocket();
+
+    const ws = new WebSocket(url);
+    if (this.state.page === PAGE.LOGIN) {
+      this.setState({ page: PAGE.LOBBY });
     }
+    this.setState({
+      isTableMode: false,
+      tableToken: "",
+      sessionToken: sessionToken || this.state.sessionToken,
+      name,
+      lobby,
+      usernames: [],
+      joinError: "",
+      resumingSession: false,
+      resumeSession: null,
+      resumeStatus: null,
+    });
 
-    let ws = new WebSocket(url);
-    if (ws.OPEN) {
-      console.log("Websocket opened successfully to " + url);
-      this.websocket = ws;
-      this.reconnectOnConnectionClosed = true;
-      // Only move the player to the lobby page if they were logging in.
-      // This is to prevent the bug where players flash in/out of the lobby page
-      // at random points in the game.
-      if (this.state.page === PAGE.LOGIN) {
-        this.setState({ page: PAGE.LOBBY });
-      }
-      this.setState({
-        name: name,
-        lobby: lobby,
-        usernames: [],
-        joinName: "",
-        joinLobby: "",
-        joinError: "",
-        createLobbyName: "",
-        createLobbyError: "",
-      });
-      ws.onmessage = (msg) => this.onWebSocketMessage(msg);
-      ws.onclose = () => this.onWebSocketClose();
-
-      // Ping the web server at a set interval.
-      if (this.pingInterval) {
-        clearInterval(this.pingInterval);
-      }
-      this.pingInterval = setInterval(() => {
-        this.sendWSCommand({ command: WSCommandType.PING });
-      }, PING_INTERVAL);
-
-      return true;
-    } else {
-      return false;
-    }
+    this.attachWebSocket(ws);
+    return true;
   }
 
-  /**
-   * Called when the websocket closes.
-   * @effects attempts to reopen the websocket connection.
-   *          If the user pressed the "Leave Lobby" button or a maximum number of attempts has been reached
-   *          ({@code MAX_FAILED_CONNECTIONS}), does not reopen the websocket connection and returns the user to the
-   *          login screen with a relevant error message.
-   */
   onWebSocketClose() {
-    // Clear the server ping interval when the socket is closed.
     if (this.pingInterval) {
       clearInterval(this.pingInterval);
     }
-
-    console.log(
-      "A websocket closed: " +
-        this.websocket?.url +
-        ". Reopening to current lobby " +
-        this.state.lobby
-    );
-    //
 
     if (
       this.reconnectOnConnectionClosed &&
       this.failedConnections < MAX_FAILED_CONNECTIONS
     ) {
       if (this.failedConnections >= 1) {
-        // Only show the error bar if the first attempt has failed.
-        this.showSnackBar("Se perdió la conexión con el servidor: reintentando...");
-        ReactGA.event({
-          category: "Lost Server Connection",
-          action: "User lost connection to the server. (>1 attempts)",
-        });
+        this.showSnackBar(
+          "Se perdió la conexión con el servidor: reintentando..."
+        );
       }
       this.failedConnections += 1;
-      this.tryOpenWebSocket(this.state.name, this.state.lobby);
+      const retryDelay = Math.min(3000, this.failedConnections * 700);
+      this.reconnectTimeout = setTimeout(() => {
+        if (!this.reconnectOnConnectionClosed) return;
+        if (this.state.isTableMode) {
+          this.openTableWebSocket(
+            this.state.lobby,
+            this.state.tableToken,
+            this.state.expiresAt
+          );
+        } else {
+          this.openRemoteWebSocket(
+            this.state.name,
+            this.state.lobby,
+            this.state.sessionToken
+          );
+        }
+      }, retryDelay);
     } else if (this.reconnectOnConnectionClosed) {
-      if (DEBUG) {
-        console.log("Disconnecting from lobby.");
-      }
       this.setState({
         joinName: this.state.name,
         joinLobby: this.state.lobby,
         joinError: "Desconectado de la sala.",
         page: PAGE.LOGIN,
-      });
-      ReactGA.event({
-        category: "Lost Server Connection (Terminal)",
-        action:
-          "User was unable to reconnect to the server. (max attempts reached)",
+        pinModalOpen: false,
+        privateView: null,
+        tableInvestigationResult: null,
       });
       this.clearAnimationQueue();
+      this.checkStoredSessionForResume();
     } else {
-      // User purposefully closed the connection.
-      if (this.gameOver) {
-        // Do not reopen if the game is over, since disconnecting is intentional.
-      } else {
+      if (!this.gameOver) {
         this.setState({
           page: PAGE.LOGIN,
           joinName: this.state.name,
           joinLobby: this.state.lobby,
           joinError: "",
+          pinModalOpen: false,
+          privateView: null,
+          tableInvestigationResult: null,
         });
         this.clearAnimationQueue();
       }
@@ -419,202 +669,435 @@ class App extends Component<{}, AppState> {
 
   async onWebSocketMessage(msg: MessageEvent) {
     this.failedConnections = 0;
-    let message = JSON.parse(msg.data);
-    // Decode message contents as communication is encoded
+    const message = JSON.parse(msg.data);
     if (DEBUG) {
       console.log(message);
     }
-    switch (message[PARAM_PACKET_TYPE]) {
-      case PACKET_LOBBY:
-        this.setState({
-          usernames: message[PARAM_USERNAMES],
-          icons: message[PARAM_ICON],
-          page: PAGE.LOBBY,
-        });
-        if (message[PARAM_ICON][this.state.name] === defaultPortrait) {
-          this.showChangeIconAlert();
-        }
-        this.updateChangeIconAlert();
-        break;
 
-      case PACKET_GAME_STATE:
+    switch (message[PARAM_PACKET_TYPE]) {
+      case PACKET_LOBBY: {
+        const isTable =
+          typeof message.isTableView === "boolean"
+            ? message.isTableView
+            : this.state.isTableMode;
+        const usernames: string[] = message[PARAM_USERNAMES] || [];
+        const icons: Record<string, string> = message[PARAM_ICON] || {};
+        const localPlayers: string[] = Array.isArray(message.localPlayers)
+          ? message.localPlayers
+          : [];
+        const disconnectedPlayers: string[] = Array.isArray(
+          message.disconnectedPlayers
+        )
+          ? message.disconnectedPlayers
+          : [];
+        const expiresAt: number =
+          typeof message.expiresAt === "number"
+            ? message.expiresAt
+            : Date.now() + 15 * 60 * 1000;
+        const sessionToken: string =
+          typeof message.sessionToken === "string"
+            ? message.sessionToken
+            : this.state.sessionToken;
+
+        if (isTable && this.state.tableToken) {
+          saveStoredSession({
+            lobby: this.state.lobby,
+            mode: "table",
+            tableToken: this.state.tableToken,
+            expiresAt,
+          });
+        } else if (!isTable && this.state.name) {
+          saveStoredSession({
+            lobby: this.state.lobby,
+            mode: "remote",
+            name: this.state.name,
+            sessionToken,
+            expiresAt,
+          });
+        }
+
+        const editingTarget =
+          this.state.editingIconForPlayer &&
+          usernames.includes(this.state.editingIconForPlayer)
+            ? this.state.editingIconForPlayer
+            : "";
+
+        this.setState(
+          {
+            isTableMode: isTable,
+            usernames,
+            icons,
+            localPlayers,
+            disconnectedPlayers,
+            expiresAt,
+            sessionToken,
+            editingIconForPlayer: editingTarget,
+            page: PAGE.LOBBY,
+          },
+          () => {
+            if (!isTable) {
+              if (
+                icons[this.state.name] === defaultPortrait &&
+                !this.state.showAlert
+              ) {
+                this.showChangeIconAlert(this.state.name);
+              } else if (this.state.showAlert) {
+                this.updateChangeIconAlert(this.state.name);
+              }
+            } else if (editingTarget && this.state.showAlert) {
+              this.updateChangeIconAlert(editingTarget, true);
+            }
+          }
+        );
+        break;
+      }
+
+      case PACKET_GAME_STATE: {
+        const isTable =
+          typeof message.isTableView === "boolean"
+            ? message.isTableView
+            : this.state.isTableMode;
+        const localPlayers: string[] = Array.isArray(message.localPlayers)
+          ? message.localPlayers
+          : this.state.localPlayers;
+        const disconnectedPlayers: string[] = Array.isArray(
+          message.disconnectedPlayers
+        )
+          ? message.disconnectedPlayers
+          : [];
+        const expiresAt: number =
+          typeof message.expiresAt === "number"
+            ? message.expiresAt
+            : Date.now() + 15 * 60 * 1000;
+        const sessionToken: string =
+          typeof message.sessionToken === "string"
+            ? message.sessionToken
+            : this.state.sessionToken;
+
+        if (isTable && this.state.tableToken) {
+          saveStoredSession({
+            lobby: this.state.lobby,
+            mode: "table",
+            tableToken: this.state.tableToken,
+            expiresAt,
+          });
+        } else if (!isTable && this.state.name) {
+          saveStoredSession({
+            lobby: this.state.lobby,
+            mode: "remote",
+            name: this.state.name,
+            sessionToken,
+            expiresAt,
+          });
+        }
+
         if (message !== this.state.gameState) {
           this.onGameStateChanged(message);
         }
-        this.setState({ gameState: message, page: PAGE.GAME });
-        break;
 
-      case PACKET_OK: // Traverse all listeners and call the functions.
-        let i = 0;
-        for (i; i < this.okMessageListeners.length && i < 1; i++) {
+        const victory = isVictoryState(message.state);
+        if (victory) {
+          this.setState({
+            isTableMode: isTable,
+            localPlayers,
+            disconnectedPlayers,
+            expiresAt,
+            sessionToken,
+            gameState: message,
+            page: PAGE.GAME,
+            showAddLocalModal: false,
+            pinModalOpen: false,
+            privateView: null,
+            tableInvestigationResult: null,
+            pinUnlocking: false,
+          });
+        } else {
+          this.setState({
+            isTableMode: isTable,
+            localPlayers,
+            disconnectedPlayers,
+            expiresAt,
+            sessionToken,
+            gameState: message,
+            page: PAGE.GAME,
+            showAddLocalModal: false,
+          });
+        }
+        break;
+      }
+
+      case PACKET_PRIVATE_VIEW: {
+        this.setState({
+          privateView: message as PrivateViewPacket,
+          pinModalOpen: true,
+          pinTarget: message.target || this.state.pinTarget,
+          pinUnlocking: false,
+          pinError: "",
+        });
+        break;
+      }
+
+      case PACKET_PIN_ERROR: {
+        this.setState((prev) => ({
+          pinUnlocking: false,
+          pinError: message.message || "PIN incorrecto. Intenta de nuevo.",
+          pinErrorSeq: prev.pinErrorSeq + 1,
+        }));
+        break;
+      }
+
+      case PACKET_ERROR: {
+        this.setState({ pinUnlocking: false });
+        this.showSnackBar(
+          message.message || "No se pudo completar la acción."
+        );
+        break;
+      }
+
+      case PACKET_OK: {
+        for (let i = 0; i < this.okMessageListeners.length && i < 1; i++) {
           this.okMessageListeners[i]();
         }
-        this.okMessageListeners = []; // clear all listeners.
+        this.okMessageListeners = [];
         break;
+      }
 
-      case PACKET_INVESTIGATION:
-        // Trigger investigation screen when the server responds.
-        console.log(
-          "Investigated player role: " + message[PARAM_INVESTIGATION]
-        );
-        // Set party to liberal/fascist using sent packet
+      case PACKET_INVESTIGATION: {
         const party = message[PARAM_INVESTIGATION];
-
-        this.queueAlert(
-          <InvestigationAlert
-            party={party}
-            target={message[PARAM_TARGET]}
-            hideAlert={this.hideAlertAndFinish}
-          />,
-          false
-        );
+        const target = message[PARAM_TARGET];
+        if (this.state.isTableMode) {
+          this.setState({
+            pinModalOpen: true,
+            privateView: null,
+            awaitingTableInvestigation: false,
+            tableInvestigationResult: {
+              party,
+              target,
+              actor: message.actor,
+            },
+          });
+        } else {
+          this.queueAlert(
+            <InvestigationAlert
+              party={party}
+              target={target}
+              hideAlert={this.hideAlertAndFinish}
+            />,
+            false
+          );
+        }
         break;
+      }
+
       case PACKET_PONG:
       default:
-      // No action
+        break;
     }
   }
 
-  /**
-   * Sends a specified command to the server.
-   * @param command the String command label.
-   * @param params a dictionary of any parameters that need to be provided with the command.
-   * @effects sends a message to the server with the following parameters:
-   *          {@code PARAM_COMMAND}: {@code command}
-   *          {@code PARAM_LOBBY}: {@code this.state.lobby}
-   *          {@code PARAM_NAME}: {@code this.state.name}
-   *          and each (key, value) pair in {@code params}.
-   */
   sendWSCommand(request: ServerRequestPayload) {
-    // Do not need to encode name + lobby because this is sent through websocket
-    const data: WSCommand = {
-      ...request,
-      name: this.state.name,
-      lobby: this.state.lobby,
-    };
+    const data: WSCommand = this.state.isTableMode
+      ? {
+          ...request,
+          lobby: this.state.lobby,
+          tableToken: this.state.tableToken,
+        }
+      : {
+          ...request,
+          name: this.state.name,
+          lobby: this.state.lobby,
+        };
 
     if (DEBUG) {
       console.log(JSON.stringify(data));
     }
-    if (this.websocket !== undefined) {
+    if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
       this.websocket.send(JSON.stringify(data));
     } else {
       this.showSnackBar(
-        "No se pudo conectar con el servidor. Intenta recargar la página si esto vuelve a ocurrir."
+        "No se pudo conectar con el servidor. Espera un momento e inténtalo de nuevo."
       );
     }
   }
 
-  //</editor-fold>
+  sendDelegatedCommand(request: ServerRequestPayload) {
+    const pv = this.state.privateView;
+    if (!pv || !this.state.isTableMode) {
+      return;
+    }
 
-  /////////////////// Login Page
-  // <editor-fold desc="Login Page">
+    const data: WSCommand = {
+      ...request,
+      lobby: this.state.lobby,
+      tableToken: this.state.tableToken,
+      actor: pv.target,
+      unlockToken: pv.unlockToken,
+    };
 
-  /**
-   * Updates the "Name" field under Join Game.
-   * @param text the text to update the text field to.
-   */
-  updateJoinName = (text: string) => {
-    this.setState({
-      joinName: text,
+    if (this.websocket && this.websocket.readyState === WebSocket.OPEN) {
+      this.websocket.send(JSON.stringify(data));
+    } else {
+      this.showSnackBar("Sin conexión con el servidor.");
+      return;
+    }
+
+    if (request.command === WSCommandType.GET_INVESTIGATION) {
+      this.setState({
+        privateView: null,
+        awaitingTableInvestigation: true,
+      });
+    } else {
+      this.setState({
+        privateView: null,
+        tableInvestigationResult: null,
+        awaitingTableInvestigation: false,
+        pinModalOpen: false,
+        pinTarget: "",
+        pinError: "",
+        pinUnlocking: false,
+      });
+      this.sendWSCommand({ command: WSCommandType.LOCK_TABLE });
+    }
+  }
+
+  handleSubmitPin(target: string, pin: string) {
+    this.setState({ pinUnlocking: true, pinError: "" });
+    this.sendWSCommand({
+      command: WSCommandType.UNLOCK_PLAYER,
+      target,
+      pin,
     });
-  };
+  }
 
-  /**
-   * Updates the Lobby field under Join Game.
-   * @param text the text to update the text field to.
-   */
-  updateJoinLobby = (text: string) => {
-    this.setState({
-      joinLobby: text,
+  handleAckRoleReveal(actor: string, unlockToken: string) {
+    this.sendWSCommand({
+      command: WSCommandType.ACK_ROLE_REVEAL,
+      actor,
+      unlockToken,
     });
-  };
-
-  /**
-   * Updates the Name field under Create Lobby.
-   * @param text the text to update the text field to.
-   */
-  updateCreateLobbyName = (text: string) => {
     this.setState({
-      createLobbyName: text,
+      privateView: null,
+      tableInvestigationResult: null,
+      awaitingTableInvestigation: false,
+      pinModalOpen: false,
+      pinTarget: "",
+      pinError: "",
+      pinUnlocking: false,
     });
-  };
+  }
 
-  shouldJoinButtonBeEnabled() {
+  handleLockTable() {
+    if (this.state.privateView) {
+      this.sendWSCommand({ command: WSCommandType.LOCK_TABLE });
+    }
+    this.setState({
+      privateView: null,
+      tableInvestigationResult: null,
+      awaitingTableInvestigation: false,
+      pinModalOpen: false,
+      pinTarget: "",
+      pinError: "",
+      pinUnlocking: false,
+    });
+  }
+
+  /////////// Top Bar Helper
+
+  renderTopBar() {
+    const showLobbyCode =
+      this.state.page === PAGE.LOBBY || this.state.page === PAGE.GAME;
+    const showDictator = this.state.page === PAGE.GAME;
+    const dictatorName = showDictator
+      ? getMatchDictator(
+          this.state.gameState.playerOrder,
+          this.state.gameState.dictatorName
+        )
+      : "";
+
     return (
-      this.state.joinLobby.length === LOBBY_CODE_LENGTH &&
-      this.state.joinName.length !== 0
+      <header className="app-topbar">
+        <div className="topbar-brand">EL DICTADOR SECRETO</div>
+        <div className="topbar-pills">
+          {showDictator && (
+            <span className="dictator-pill">Dictador: {dictatorName}</span>
+          )}
+          {showLobbyCode && this.state.lobby && (
+            <span className="code-pill">Sala: {this.state.lobby}</span>
+          )}
+          <button
+            type="button"
+            className="topbar-btn"
+            onClick={() =>
+              this.setState({ showGuide: true, isFirstVisitGuide: false })
+            }
+          >
+            ? Cómo jugar
+          </button>
+        </div>
+      </header>
     );
   }
 
-  shouldCreateLobbyButtonBeEnabled() {
-    return this.state.createLobbyName.length !== 0;
+  /////////// Home / Login Page
+
+  shouldJoinButtonBeEnabled() {
+    return (
+      this.state.joinLobby.trim().length === LOBBY_CODE_LENGTH &&
+      this.state.joinName.trim().length > 0
+    );
   }
 
-  /**
-   * Attempts to connect to the lobby via websocket.
-   */
+  shouldCreateTableButtonBeEnabled() {
+    if (this.state.creatingLobby) {
+      return false;
+    }
+    if (!this.state.hostAlsoPlays) {
+      return true;
+    }
+    return (
+      this.state.createLobbyName.trim().length > 0 &&
+      /^\d{4}$/.test(this.state.hostPin)
+    );
+  }
+
   onClickJoin = () => {
+    const lobbyCode = this.state.joinLobby.trim().toUpperCase();
+    const playerName = this.state.joinName.trim();
+    const stored = loadStoredSession();
+    const matchingToken =
+      stored &&
+      stored.mode === "remote" &&
+      stored.lobby === lobbyCode &&
+      stored.name === playerName
+        ? stored.sessionToken
+        : undefined;
+
     this.setState({ joinError: "Conectando..." });
-    this.tryLogin(this.state.joinName, this.state.joinLobby)
+    this.tryLogin(playerName, lobbyCode, matchingToken)
       .then((response) => {
         if (!response.ok) {
-          if (DEBUG) {
-            console.log("Response is not ok");
-          }
           if (response.status === 404) {
             this.setState({ joinError: "No se encontró la sala." });
-            ReactGA.event({
-              category: "Login Failed",
-              action: "Lobby not found - User unable to connect.",
-            });
           } else if (response.status === 403) {
             this.setState({
-              joinError:
-                "Ya hay un jugador llamado '" +
-                this.state.joinName +
-                "' en esta sala.",
-            });
-            ReactGA.event({
-              category: "Login Failed",
-              action: "Duplicate name - User unable to connect.",
+              joinError: `Ya hay un jugador llamado '${playerName}' en esta sala.`,
             });
           } else if (response.status === 488) {
-            this.setState({ joinError: "La sala tiene una partida en curso." });
-            ReactGA.event({
-              category: "Login Failed",
-              action: "Ongoing game - User unable to connect.",
+            this.setState({
+              joinError: "La sala tiene una partida en curso.",
             });
           } else if (response.status === 489) {
             this.setState({ joinError: "La sala está llena." });
-            ReactGA.event({
-              category: "Login Failed",
-              action: "Lobby full - User unable to connect.",
-            });
           } else {
             this.setState({
               joinError:
                 "Hubo un error al conectar con el servidor. Inténtalo de nuevo.",
-            });
-            ReactGA.event({
-              category: "Login Failed",
-              action: "Misc - User was unable to connect.",
             });
           }
         } else {
-          // Username and lobby were verified. Try to open websocket.
-          if (
-            !this.tryOpenWebSocket(this.state.joinName, this.state.joinLobby)
-          ) {
-            this.setState({
-              joinError:
-                "Hubo un error al conectar con el servidor. Inténtalo de nuevo.",
-            });
-          } else {
-            // Save the username and lobby login
-            Cookies.set(COOKIE_NAME, this.state.name, { expires: 7 });
-            Cookies.set(COOKIE_LOBBY, this.state.joinLobby);
-          }
+          Cookies.set(COOKIE_NAME, playerName, { expires: 7 });
+          Cookies.set(COOKIE_LOBBY, lobbyCode);
+          this.openRemoteWebSocket(playerName, lobbyCode, matchingToken);
         }
       })
       .catch(() => {
@@ -625,331 +1108,657 @@ class App extends Component<{}, AppState> {
       });
   };
 
-  /**
-   * Attempts to connect to the server and create a new lobby, and then opens a connection to the lobby.
-   */
-  onClickCreateLobby = () => {
-    this.setState({ createLobbyError: "Conectando..." });
-    this.tryCreateLobby()
-      .then((response) => {
-        if (response.ok) {
-          response.text().then((lobbyCode) => {
-            if (!this.tryOpenWebSocket(this.state.createLobbyName, lobbyCode)) {
-              // if the connection failed
-              this.setState({
-                createLobbyError:
-                  "Hubo un error al conectar con el servidor. Inténtalo de nuevo.",
-              });
-              ReactGA.event({
-                category: "Lobby Creation Failed",
-                action: "Failed to create a new lobby.",
-              });
-            } else {
-              ReactGA.event({
-                category: "Lobby Created",
-                action: "Successfully created new lobby.",
-              });
-              // Save the username and lobby login
-              Cookies.set(COOKIE_NAME, this.state.name, { expires: 7 });
-              Cookies.set(COOKIE_LOBBY, lobbyCode);
-            }
-          });
-        } else {
-          this.setState({
-            createLobbyError:
-              "Hubo un error al conectar con el servidor. Inténtalo de nuevo.",
-          });
-          ReactGA.event({
-            category: "Lobby Creation Failed",
-            action: "Failed to create a new lobby.",
-          });
+  onClickCreateTableLobby = () => {
+    if (!this.shouldCreateTableButtonBeEnabled()) return;
+    const hostName = this.state.createLobbyName.trim();
+    const hostPin = this.state.hostPin;
+
+    this.setState({ createLobbyError: "Creando mesa...", creatingLobby: true });
+
+    this.tryCreateTableLobby()
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Server error creating lobby");
         }
+        const data = await response.json();
+        const lobbyCode: string = data.lobby;
+        const tableToken: string = data.tableToken;
+        const expiresAt: number = data.expiresAt || Date.now() + 15 * 60 * 1000;
+
+        if (!lobbyCode || !tableToken) {
+          throw new Error("Invalid new-lobby JSON response");
+        }
+
+        if (this.state.hostAlsoPlays && hostName && /^\d{4}$/.test(hostPin)) {
+          Cookies.set(COOKIE_NAME, hostName, { expires: 7 });
+          this.pendingHostLocalAdd = { name: hostName, pin: hostPin };
+        } else {
+          this.pendingHostLocalAdd = null;
+        }
+        Cookies.set(COOKIE_LOBBY, lobbyCode);
+
+        this.openTableWebSocket(lobbyCode, tableToken, expiresAt);
       })
       .catch(() => {
         this.setState({
+          creatingLobby: false,
           createLobbyError:
-            "Hubo un error al conectar con el servidor. Inténtalo de nuevo.",
-        });
-        ReactGA.event({
-          category: "Lobby Creation Failed",
-          action: "Failed to create a new lobby.",
+            "No se pudo crear la mesa en este momento. Inténtalo de nuevo.",
         });
       });
   };
 
   renderLoginPage() {
+    const { homeTab, resumeSession, resumeStatus } = this.state;
     return (
-      <div className="App">
-        <header className="App-header">EL DICTADOR SECRETO</header>
-        <br />
-        <div style={{ textAlign: "center" }}>
-          <h2>UNIRSE A UNA PARTIDA</h2>
-          <MaxLengthTextField
-            label={"Código de sala"}
-            onChange={this.updateJoinLobby}
-            value={this.state.joinLobby}
-            maxLength={LOBBY_CODE_LENGTH}
-            showCharCount={false}
-            forceUpperCase={true}
-          />
+      <div className="app-shell App">
+        {this.renderTopBar()}
 
-          <MaxLengthTextField
-            label={"Tu nombre"}
-            onChange={this.updateJoinName}
-            value={this.state.joinName}
-            maxLength={12}
-          />
-          <p id={"errormessage"}>{this.state.joinError}</p>
-          <button
-            onClick={this.onClickJoin}
-            disabled={!this.shouldJoinButtonBeEnabled()}
-          >
-            UNIRSE
-          </button>
-        </div>
-        <br />
-        <div>
-          <h2>CREAR UNA SALA</h2>
-          <MaxLengthTextField
-            label={"Tu nombre"}
-            onChange={this.updateCreateLobbyName}
-            value={this.state.createLobbyName}
-            maxLength={12}
-          />
-          <p id={"errormessage"}>{this.state.createLobbyError}</p>
-          <button
-            onClick={this.onClickCreateLobby}
-            disabled={!this.shouldCreateLobbyButtonBeEnabled()}
-          >
-            CREAR SALA
-          </button>
-        </div>
-        <AnnouncementBox>
-          <h2>¡Personajes de Latinoamérica!</h2>
-          <p>
-            Puedes iniciar partidas con 1 a 4 jugadores; los lugares vacíos se
-            completarán automáticamente con bots de personajes históricos
-            latinoamericanos (Bolívar, Juárez, San Martín, Martí y más).
-          </p>
-          <p style={{ fontStyle: "italic", fontSize: "calc(8px + 1vmin)" }}>
-            (Los bots siguen en beta; ¡haz tu mejor estrategia!)
-          </p>
-        </AnnouncementBox>
-        <br />
-        <LoginPageContent />
+        <main className="home-container">
+          {resumeSession && resumeStatus && resumeStatus.canResume && (
+            <SessionResumeCard
+              session={resumeSession}
+              status={resumeStatus}
+              resuming={this.state.resumingSession}
+              onResume={this.handleResumeSession}
+              onDiscard={this.handleDiscardSession}
+            />
+          )}
+
+          <div className="home-card">
+            <div className="home-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={homeTab === "create"}
+                className={
+                  "home-tab" + (homeTab === "create" ? " active" : "")
+                }
+                onClick={() => this.setState({ homeTab: "create" })}
+              >
+                Crear Mesa (Centro de mesa)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={homeTab === "join"}
+                className={"home-tab" + (homeTab === "join" ? " active" : "")}
+                onClick={() => this.setState({ homeTab: "join" })}
+              >
+                Unirse con mi celular
+              </button>
+            </div>
+
+            {homeTab === "create" ? (
+              <div>
+                <p style={{ marginTop: 0, opacity: 0.85, fontSize: "0.94rem" }}>
+                  Coloca este dispositivo en el centro de la mesa. Todos verán
+                  el tablero público y cada jugador sin celular usará su propio{" "}
+                  <strong>PIN de 4 dígitos</strong>; quienes tengan celular se
+                  unen con el código QR.
+                </p>
+
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={this.state.hostAlsoPlays}
+                    onChange={(e) =>
+                      this.setState({
+                        hostAlsoPlays: e.target.checked,
+                        createLobbyError: "",
+                      })
+                    }
+                  />
+                  <span>También juego en este dispositivo</span>
+                </label>
+
+                {this.state.hostAlsoPlays ? (
+                  <>
+                    <div className="form-group">
+                      <label htmlFor="host-name-input">
+                        Tu nombre ({12 - this.state.createLobbyName.length})
+                      </label>
+                      <input
+                        id="host-name-input"
+                        type="text"
+                        maxLength={12}
+                        autoComplete="off"
+                        placeholder="Ej. Carlos"
+                        value={this.state.createLobbyName}
+                        onChange={(e) =>
+                          this.setState({
+                            createLobbyName: e.target.value
+                              .replace(/\s\s+/g, " ")
+                              .replace(/^\s+/, "")
+                              .slice(0, 12),
+                            createLobbyError: "",
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="host-pin-input">
+                        Tu PIN secreto (4 dígitos numéricos)
+                      </label>
+                      <div className="pin-input-row">
+                        <input
+                          id="host-pin-input"
+                          type={this.state.showHostPin ? "text" : "password"}
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={4}
+                          autoComplete="new-password"
+                          placeholder="••••"
+                          value={this.state.hostPin}
+                          onChange={(e) =>
+                            this.setState({
+                              hostPin: e.target.value
+                                .replace(/\D/g, "")
+                                .slice(0, 4),
+                              createLobbyError: "",
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (
+                              e.key === "Enter" &&
+                              this.shouldCreateTableButtonBeEnabled()
+                            ) {
+                              this.onClickCreateTableLobby();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() =>
+                            this.setState((prev) => ({
+                              showHostPin: !prev.showHostPin,
+                            }))
+                          }
+                        >
+                          {this.state.showHostPin ? "Ocultar" : "Ver"}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p style={{ opacity: 0.78, fontSize: "0.9rem" }}>
+                    Modo tablero público puro: podrás agregar jugadores con PIN
+                    o escanear el QR desde los celulares al entrar a la sala.
+                  </p>
+                )}
+
+                {this.state.createLobbyError && (
+                  <p id="errormessage">{this.state.createLobbyError}</p>
+                )}
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: "100%", marginTop: "8px" }}
+                  onClick={this.onClickCreateTableLobby}
+                  disabled={!this.shouldCreateTableButtonBeEnabled()}
+                >
+                  {this.state.creatingLobby ? "CREANDO MESA..." : "CREAR MESA"}
+                </button>
+              </div>
+            ) : (
+              <div>
+                <p style={{ marginTop: 0, opacity: 0.85, fontSize: "0.94rem" }}>
+                  Ingresa el código de 4 letras de la mesa y juega en privado
+                  desde tu propio celular.
+                </p>
+
+                <div className="form-group">
+                  <label htmlFor="join-lobby-input">Código de sala</label>
+                  <input
+                    id="join-lobby-input"
+                    type="text"
+                    maxLength={LOBBY_CODE_LENGTH}
+                    autoComplete="off"
+                    placeholder="ABCD"
+                    value={this.state.joinLobby}
+                    onChange={(e) =>
+                      this.setState({
+                        joinLobby: e.target.value
+                          .replace(/[^a-zA-Z]/g, "")
+                          .toUpperCase()
+                          .slice(0, LOBBY_CODE_LENGTH),
+                        joinError: "",
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="join-name-input">
+                    Tu nombre ({12 - this.state.joinName.length})
+                  </label>
+                  <input
+                    id="join-name-input"
+                    type="text"
+                    maxLength={12}
+                    autoComplete="off"
+                    placeholder="Ej. María"
+                    value={this.state.joinName}
+                    onChange={(e) =>
+                      this.setState({
+                        joinName: e.target.value
+                          .replace(/\s\s+/g, " ")
+                          .replace(/^\s+/, "")
+                          .slice(0, 12),
+                        joinError: "",
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && this.shouldJoinButtonBeEnabled()) {
+                        this.onClickJoin();
+                      }
+                    }}
+                  />
+                </div>
+
+                {this.state.joinError && (
+                  <p id="errormessage">{this.state.joinError}</p>
+                )}
+
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: "100%", marginTop: "8px" }}
+                  onClick={this.onClickJoin}
+                  disabled={!this.shouldJoinButtonBeEnabled()}
+                >
+                  UNIRSE A LA SALA
+                </button>
+              </div>
+            )}
+          </div>
+
+          <LoginPageContent />
+        </main>
       </div>
     );
   }
 
-  //</editor-fold>
-
-  /////////////////// Lobby Page
-  //<editor-fold desc="Lobby Page">
-
-  /**
-   * Renders the playerlist as a sequence of paragraph tags.
-   * Written as "{@literal <p>} - {@code username} {@literal </p>}".
-   */
-  renderPlayerList() {
-    return this.state.usernames.map((name: string, i: number) => {
-      return (
-        <Player
-          key={i}
-          name={i === 0 ? name + " [Anfitrión]" : name}
-          showRole={false}
-          icon={this.state.icons[name]}
-          isBusy={this.state.icons[name] === defaultPortrait}
-          highlight={name === this.state.name}
-        />
-      );
-    });
-  }
+  /////////// Lobby Page
 
   onClickChangeIcon() {
-    this.showChangeIconAlert();
+    this.showChangeIconAlert(this.state.name, false);
   }
 
-  updateChangeIconAlert() {
+  updateChangeIconAlert(targetUser: string, isLocalTableTarget = false) {
     this.setState({
       alertContent: (
         <IconSelection
           onConfirm={() => {
+            this.setState({ editingIconForPlayer: "" });
             this.clearAnimationQueue();
-            this.hideAlertAndFinish();
+            this.hideAlertAndFinish(false);
           }}
           sendWSCommand={this.sendWSCommand}
           playerToIcon={this.state.icons}
           players={this.state.usernames}
-          user={this.state.name}
-          onClickTweet={() => {
-            ReactGA.event({ category: "Sharing", action: "User shared tweet" });
-          }}
+          user={targetUser}
+          onSelectIcon={
+            isLocalTableTarget
+              ? (iconId: string) => {
+                  this.sendWSCommand({
+                    command: WSCommandType.SELECT_LOCAL_ICON,
+                    target: targetUser,
+                    icon: iconId,
+                  });
+                }
+              : undefined
+          }
         />
       ),
     });
   }
 
-  showChangeIconAlert() {
-    this.queueAlert(<div />, false); // false here prevents dialog from closing when server confirms selection
-    this.updateChangeIconAlert();
+  showChangeIconAlert(targetUser: string, isLocalTableTarget = false) {
+    this.setState({
+      editingIconForPlayer: isLocalTableTarget ? targetUser : "",
+    });
+    this.queueAlert(<div />, false);
+    this.updateChangeIconAlert(targetUser, isLocalTableTarget);
   }
 
-  /**
-   * Determines whether the 'Start Game' button in the lobby should be enabled.
-   */
   shouldStartGameBeEnabled() {
-    // Verify that all players have icons
+    if (this.state.usernames.length < 1) {
+      return false;
+    }
     for (let i = 0; i < this.state.usernames.length; i++) {
-      if (this.state.icons[this.state.usernames[i]] === defaultPortrait) {
+      const icon = this.state.icons[this.state.usernames[i]];
+      if (!icon || icon === defaultPortrait) {
         return false;
       }
     }
     return true;
   }
 
-  /**
-   * Contacts the server and requests to start the game.
-   */
   onClickStartGame() {
-    ReactGA.event({
-      category: "Starting Game",
-      action: this.state.usernames.length + " players started game.",
-    });
     this.sendWSCommand({ command: WSCommandType.START_GAME });
   }
 
   onClickLeaveLobby() {
-    this.websocket?.close();
     this.reconnectOnConnectionClosed = false;
+    clearStoredSession();
+    this.websocket?.close();
+    this.setState({
+      page: PAGE.LOGIN,
+      isTableMode: false,
+      tableToken: "",
+      sessionToken: "",
+      resumeSession: null,
+      resumeStatus: null,
+    });
   }
 
   onClickCopy() {
-    const text = document.getElementById("linkText");
-    if (text === null) {
-      return;
+    const inviteUrl = window.location.origin + "/?lobby=" + this.state.lobby;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(inviteUrl)
+        .then(() => this.showSnackBar("¡Enlace copiado!"))
+        .catch(() => this.fallbackCopyText());
+    } else {
+      this.fallbackCopyText();
     }
-    (text as HTMLTextAreaElement).select();
-    (text as HTMLTextAreaElement).setSelectionRange(0, 999999);
+  }
+
+  fallbackCopyText() {
+    const text = document.getElementById("linkText") as HTMLInputElement | null;
+    if (!text) return;
+    text.select();
+    text.setSelectionRange(0, 999999);
     document.execCommand("copy");
-    this.showSnackBar("¡Copiado!");
+    this.showSnackBar("¡Enlace copiado!");
   }
 
   showSnackBar(message: string) {
     this.setState({ snackbarMessage: message });
-    let snackbar = document.getElementById("snackbar");
-    if (snackbar === null) {
+    const snackbar = document.getElementById("snackbar");
+    if (!snackbar) {
       return;
     }
     snackbar.className = "show";
     this.snackbarMessages++;
     setTimeout(() => {
       this.snackbarMessages--;
-      if (this.snackbarMessages === 0) {
-        snackbar!.className = snackbar!.className.replace("show", "");
+      if (this.snackbarMessages === 0 && snackbar) {
+        snackbar.className = snackbar.className.replace("show", "");
       }
     }, 3000);
   }
 
   renderLobbyPage() {
-    // The first player in the lobby is counted as the VIP.
-    let isVIP =
-      this.state.usernames.length > 0 &&
-      this.state.usernames[0] === this.state.name;
+    const {
+      isTableMode,
+      usernames,
+      icons,
+      localPlayers,
+      disconnectedPlayers,
+      lobby,
+      name,
+    } = this.state;
+
+    const isVIP =
+      isTableMode || (usernames.length > 0 && usernames[0] === name);
+    const inviteUrl = window.location.origin + "/?lobby=" + lobby;
+    const botsNeeded = Math.max(0, 5 - usernames.length);
+
     return (
-      <div className="App">
-        <header className="App-header">EL DICTADOR SECRETO</header>
+      <div className="app-shell App">
+        {this.renderTopBar()}
 
         <CustomAlert show={this.state.showAlert}>
           {this.state.alertContent}
         </CustomAlert>
 
-        <div
-          style={{ textAlign: "left", marginLeft: "20px", marginRight: "20px" }}
-        >
-          <div style={{ display: "flex", flexDirection: "row" }}>
-            <h2>CÓDIGO DE SALA: </h2>
-            <h2
-              style={{ marginLeft: "5px", color: "var(--textColorHighlight)" }}
-            >
-              {this.state.lobby}
-            </h2>
-          </div>
+        <LocalPlayerSetupModal
+          open={this.state.showAddLocalModal}
+          existingNames={usernames}
+          playerToIcon={icons}
+          onAddPlayer={(playerName, pin, icon) => {
+            this.sendWSCommand({
+              command: WSCommandType.ADD_LOCAL_PLAYER,
+              target: playerName,
+              pin,
+              icon,
+            });
+            this.setState({ showAddLocalModal: false });
+          }}
+          onClose={() => this.setState({ showAddLocalModal: false })}
+        />
 
-          <p style={{ marginBottom: "2px" }}>
-            Copia y comparte este enlace para invitar a otros jugadores.
-          </p>
-          <div
-            style={{
-              textAlign: "left",
-              display: "flex",
-              flexDirection: "row",
-              alignItems: "center",
-            }}
-          >
-            <textarea
-              id="linkText"
-              readOnly={true}
-              value={window.location.origin + "/?lobby=" + this.state.lobby}
-            />
-            <button onClick={this.onClickCopy}>COPIAR</button>
-          </div>
-
-          <div id={"lobby-lower-container"}>
-            <div id={"lobby-player-area-container"}>
-              <div id={"lobby-player-text-choose-container"}>
-                <p id={"lobby-player-count-text"}>
-                  Jugadores ({this.state.usernames.length}/10)
-                </p>
+        <main className="lobby-container">
+          <div className="lobby-grid">
+            {/* Left: Invite card + QR */}
+            <section className="lobby-invite-card">
+              <div style={{ fontSize: "0.82rem", letterSpacing: "0.1em", opacity: 0.75 }}>
+                CÓDIGO DE SALA
+              </div>
+              <div className="lobby-code-big">{lobby}</div>
+              <QrCodeSvg value={inviteUrl} size={172} />
+              <p style={{ margin: "10px 0 8px", fontSize: "0.88rem", opacity: 0.82 }}>
+                Escanea con tu celular o comparte el enlace para jugar en modo
+                mixto.
+              </p>
+              <div className="invite-link-row">
+                <input
+                  id="linkText"
+                  type="text"
+                  readOnly
+                  value={inviteUrl}
+                  aria-label="Enlace de invitación"
+                />
                 <button
-                  id={"lobby-change-icon-button"}
-                  onClick={this.onClickChangeIcon}
+                  type="button"
+                  className="btn-secondary"
+                  onClick={this.onClickCopy}
                 >
-                  CAMBIAR ÍCONO
+                  Copiar enlace
                 </button>
               </div>
-              <div id={"lobby-player-container"}>{this.renderPlayerList()}</div>
-            </div>
+            </section>
 
-            <div id={"lobby-button-container"}>
-              {!isVIP && (
-                <p id={"lobby-vip-text"}>Solo el anfitrión puede iniciar la partida.</p>
-              )}
-              <button
-                onClick={this.onClickStartGame}
-                disabled={!isVIP || !this.shouldStartGameBeEnabled()}
+            {/* Right: Players list + table controls */}
+            <section className="lobby-players-card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  marginBottom: "14px",
+                }}
               >
-                INICIAR PARTIDA
-              </button>
-              <button onClick={this.onClickLeaveLobby}>SALIR DE LA SALA</button>
-            </div>
-            <div id={"lobby-text-container"}>
-              <p id={"lobby-about-text"}>
-                <a
-                  href={
-                    "https://github.com/jhidzony-sudo/El-Dictador-Secreto-Online/blob/main/README.md"
-                  }
-                  target={"_blank"}
-                  rel="noopener noreferrer"
+                <h2 style={{ margin: 0 }}>
+                  Jugadores ({usernames.length}/{MAX_PLAYERS})
+                </h2>
+
+                {isTableMode ? (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={usernames.length >= MAX_PLAYERS}
+                    onClick={() => this.setState({ showAddLocalModal: true })}
+                  >
+                    + Agregar jugador en esta mesa
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={this.onClickChangeIcon}
+                  >
+                    Cambiar retrato
+                  </button>
+                )}
+              </div>
+
+              {usernames.length === 0 ? (
+                <div className="guide-example-box">
+                  Aún no hay jugadores en la sala. Agrega al menos un jugador en
+                  esta mesa o espera a que alguien escanee el QR desde su
+                  celular.
+                </div>
+              ) : (
+                <div className="player-badge-row">
+                  {usernames.map((playerName, idx) => {
+                    const iconKey = icons[playerName] || defaultPortrait;
+                    const isLocal = localPlayers.includes(playerName);
+                    const isOffline = disconnectedPlayers.includes(playerName);
+                    const isHost = idx === 0;
+                    const needsIcon = iconKey === defaultPortrait;
+
+                    return (
+                      <div key={playerName} className="player-chip">
+                        <img
+                          src={portraits[iconKey] || portraits[defaultPortrait]}
+                          alt={playerName}
+                          style={{
+                            width: "36px",
+                            height: "36px",
+                            borderRadius: "50%",
+                            objectFit: "cover",
+                          }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                            }}
+                          >
+                            {playerName}
+                            {!isTableMode && playerName === name
+                              ? " (tú)"
+                              : ""}
+                          </div>
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: "4px",
+                              marginTop: "3px",
+                            }}
+                          >
+                            {isHost && (
+                              <span className="badge-host">Anfitrión</span>
+                            )}
+                            {isLocal ? (
+                              <span className="badge-local">En mesa</span>
+                            ) : (
+                              <span className="badge-remote">En celular</span>
+                            )}
+                            {isOffline && (
+                              <span className="badge-offline">Desconectado</span>
+                            )}
+                            {needsIcon && (
+                              <span className="badge-offline">
+                                Eligiendo retrato...
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {isTableMode && (
+                          <div style={{ display: "flex", gap: "6px" }}>
+                            {isLocal ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-ghost"
+                                  onClick={() =>
+                                    this.showChangeIconAlert(playerName, true)
+                                  }
+                                >
+                                  Retrato
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-danger"
+                                  onClick={() =>
+                                    this.sendWSCommand({
+                                      command:
+                                        WSCommandType.REMOVE_LOCAL_PLAYER,
+                                      target: playerName,
+                                    })
+                                  }
+                                >
+                                  Quitar
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-danger"
+                                onClick={() =>
+                                  this.sendWSCommand({
+                                    command: WSCommandType.KICK_PLAYER,
+                                    target: playerName,
+                                  })
+                                }
+                              >
+                                Expulsar
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {usernames.length > 0 && botsNeeded > 0 && (
+                <p
+                  style={{
+                    marginTop: "12px",
+                    marginBottom: 0,
+                    fontSize: "0.86rem",
+                    opacity: 0.78,
+                  }}
                 >
-                  Acerca de este proyecto
-                </a>
-              </p>
-              <br />
-              <p id={"lobby-warning-text"}>
-                Puedes reportar errores en la{" "}
-                <a
-                  href={
-                    "https://github.com/jhidzony-sudo/El-Dictador-Secreto-Online/issues"
-                  }
-                  rel="noopener noreferrer"
-                  target={"_blank"}
+                  Puedes iniciar desde 1 jugador: los {botsNeeded} espacios
+                  faltantes hasta 5 se completarán automáticamente con bots
+                  históricos de Latinoamérica (Bolívar, Juárez, San Martín,
+                  Martí...).
+                </p>
+              )}
+
+              <div className="lobby-actions-bar">
+                {!isVIP && (
+                  <span style={{ fontSize: "0.88rem", opacity: 0.8 }}>
+                    Esperando a que el anfitrión inicie la partida...
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={this.onClickStartGame}
+                  disabled={!isVIP || !this.shouldStartGameBeEnabled()}
                 >
-                  página de Issues.
-                </a>
-              </p>
-            </div>
+                  INICIAR PARTIDA
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={this.onClickLeaveLobby}
+                >
+                  Salir de la sala
+                </button>
+              </div>
+            </section>
           </div>
-        </div>
+        </main>
+
         <div style={{ textAlign: "center" }}>
           <div id="snackbar">{this.state.snackbarMessage}</div>
         </div>
@@ -957,13 +1766,10 @@ class App extends Component<{}, AppState> {
     );
   }
 
-  //</editor-fold>
-
-  /////////////////// Game Page
-  //<editor-fold desc="Game Page">
+  /////////// Game Page & State Transitions
 
   showExecutionResults(name: string, newState: GameState): void {
-    if (name === newState.targetUser) {
+    if (name && name === newState.targetUser) {
       this.queueAlert(
         <ButtonPrompt
           label={"HAS SIDO EJECUTADO"}
@@ -998,23 +1804,19 @@ class App extends Component<{}, AppState> {
     }
   }
 
-  /**
-   * Queues animations for when the game state has changed.
-   * @param newState {Object} the new game state sent from the server.
-   */
   onGameStateChanged(newState: GameState) {
-    let oldState = this.state.gameState;
-    let name = this.state.name;
-    let isPresident = this.state.name === newState.president;
-    let isChancellor = this.state.name === newState.chancellor;
-    let state = newState.state;
+    const oldState = this.state.gameState;
+    const isTable = Boolean(newState.isTableView || this.state.isTableMode);
+    const name = isTable ? "" : this.state.name;
+    const isPresident = !isTable && name === newState.president;
+    const isChancellor = !isTable && name === newState.chancellor;
+    const state = newState.state;
 
-    // If last state was setup, which indicates that the client is re-entering the game or starting the game, then
-    // we set the card count, liberal/fascist policy count, and the tracker.
-    if (
+    const isInitialHydration =
       oldState.hasOwnProperty(PARAM_STATE) &&
-      oldState[PARAM_STATE] === STATE_SETUP
-    ) {
+      oldState[PARAM_STATE] === STATE_SETUP;
+
+    if (isInitialHydration) {
       this.setState({
         liberalPolicies: newState.liberalPolicies,
         fascistPolicies: newState.fascistPolicies,
@@ -1024,7 +1826,6 @@ class App extends Component<{}, AppState> {
       });
     }
 
-    // Check for changes in enacted policies and election tracker.
     const statesToShowPolicyFor = [
       LobbyState.POST_LEGISLATIVE,
       LobbyState.PP_INVESTIGATE,
@@ -1034,49 +1835,41 @@ class App extends Component<{}, AppState> {
       LobbyState.FASCIST_VICTORY_POLICY,
       LobbyState.LIBERAL_VICTORY_POLICY,
     ];
-    if (statesToShowPolicyFor.includes(state)) {
-      // Check if the election tracker changed positions.
+    if (!isInitialHydration && statesToShowPolicyFor.includes(state)) {
       if (newState.electionTracker !== this.state.gameState.electionTracker) {
-        let newPos = newState.electionTracker;
-        let advancedToThree = newPos === 0 && newState.electionTrackerAdvanced;
-        // We ignore all resets to 0, unless that reset was caused by the election tracker reaching 3.
+        const newPos = newState.electionTracker;
+        const advancedToThree =
+          newPos === 0 && newState.electionTrackerAdvanced;
         if (newPos !== 0 || advancedToThree) {
-          // If the last phase was voting, we failed due to voting. Therefore, show votes.
           if (oldState[PARAM_STATE] === STATE_CHANCELLOR_VOTING) {
-            //this.queueAlert(<RoleAlert onClick={this.hideAlertAndFinish} />);
             this.addAnimationToQueue(() => this.showVotes(newState));
           }
-
-          let trackerPosition = newPos;
-          if (advancedToThree) {
-            // If the tracker was reset because it advanced to 3, show it moving to 3 in the dialog box.
-            trackerPosition = 3;
-          }
+          const trackerPosition = advancedToThree ? 3 : newPos;
           this.queueAlert(
             <ElectionTrackerAlert
               trackerPosition={trackerPosition}
               closeAlert={this.hideAlertAndFinish}
-            />
+            />,
+            false
           );
         }
       }
 
-      let liberalChanged =
+      const liberalChanged =
         newState.liberalPolicies !== oldState.liberalPolicies;
-      let fascistChanged =
+      const fascistChanged =
         newState.fascistPolicies !== oldState.fascistPolicies;
 
       if (liberalChanged || fascistChanged) {
-        // Show an alert with the new policy
         this.queueAlert(
           <PolicyEnactedAlert
             hideAlert={this.hideAlertAndFinish}
             policyType={newState.lastPolicy}
-          />
+          />,
+          false
         );
       }
 
-      // Update the decks, board with the new policies / election tracker.
       this.addAnimationToQueue(() => {
         this.setState({
           liberalPolicies: newState.liberalPolicies,
@@ -1087,22 +1880,22 @@ class App extends Component<{}, AppState> {
       });
     }
 
-    // Check for state change
     if (newState[PARAM_STATE] !== this.state.gameState[PARAM_STATE]) {
-      // state has changed
       switch (newState[PARAM_STATE]) {
         case STATE_CHANCELLOR_NOMINATION:
           if (
+            !isTable &&
             newState.electionTracker === 0 &&
             newState.liberalPolicies === 0 &&
-            newState.fascistPolicies === 0
+            newState.fascistPolicies === 0 &&
+            newState.players[name]
           ) {
-            // If the game has just started (everything in default state), show the player's role.
             this.queueAlert(
               <RoleAlert
-                role={newState.players[this.state.name].id}
+                role={newState.players[name].id}
                 gameState={newState}
                 name={name}
+                dictatorName={newState.dictatorName}
                 onClick={() => {
                   this.hideAlertAndFinish();
                 }}
@@ -1112,25 +1905,36 @@ class App extends Component<{}, AppState> {
           }
 
           this.queueEventUpdate("NOMINACIÓN DE CANCILLER");
-          this.queueStatusMessage(
-            "Esperando a que el presidente nomine a un canciller."
-          );
+          if (
+            isTable &&
+            newState.unseenRolePlayers &&
+            newState.unseenRolePlayers.length > 0
+          ) {
+            this.queueStatusMessage(
+              "Cada jugador en la mesa debe consultar su rol secreto con su PIN."
+            );
+          } else {
+            this.queueStatusMessage(
+              `Esperando a que ${newState.president} nomine a un Canciller.`
+            );
+          }
 
           if (isPresident) {
-            //Show the chancellor nomination window.
             this.queueAlert(
               SelectNominationPrompt(name, newState, this.sendWSCommand)
             );
           }
-
           break;
 
         case STATE_CHANCELLOR_VOTING:
           this.setState({ statusBarText: "" });
           this.queueEventUpdate("VOTACIÓN");
-          this.queueStatusMessage("Esperando a que todos los jugadores voten.");
-          // Check if the player is dead or has already voted-- if so, do not show the voting prompt.
+          this.queueStatusMessage(
+            `Votando gobierno: ${newState.president} (Pres.) y ${newState.chancellor} (Canc.).`
+          );
           if (
+            !isTable &&
+            newState.players[name] &&
             newState.players[name][PLAYER_IS_ALIVE] &&
             !Object.keys(newState.userVotes).includes(name)
           ) {
@@ -1138,29 +1942,23 @@ class App extends Component<{}, AppState> {
               <VotingPrompt
                 gameState={newState}
                 sendWSCommand={this.sendWSCommand}
-                user={this.state.name}
+                user={name}
               />,
               true
             );
           }
-
           break;
 
         case STATE_LEGISLATIVE_PRESIDENT:
-          // The vote completed, so show the votes.
-          this.addAnimationToQueue(() => this.showVotes(newState));
+          if (!isInitialHydration) {
+            this.addAnimationToQueue(() => this.showVotes(newState));
+          }
           this.queueEventUpdate("SESIÓN LEGISLATIVA");
-
-          // TODO: Animate cards being pulled from the draw deck for all users.
-
           this.queueStatusMessage(
-            "Esperando a que el presidente elija una ley para descartar."
+            `Esperando a que ${newState.president} descarte una ley.`
           );
 
-          if (isPresident) {
-            if (!newState.presidentChoices) {
-              throw new Error("President choices not found.");
-            }
+          if (isPresident && newState.presidentChoices) {
             this.queueAlert(
               <PresidentLegislativePrompt
                 policyOptions={newState.presidentChoices}
@@ -1168,26 +1966,19 @@ class App extends Component<{}, AppState> {
               />
             );
           }
-
           break;
 
         case STATE_LEGISLATIVE_CHANCELLOR:
           this.queueStatusMessage(
-            "Esperando a que el canciller elija una ley para promulgar."
+            `Esperando a que ${newState.chancellor} promulgue una ley.`
           );
-          if (isChancellor) {
-            if (!newState.chancellorChoices) {
-              throw new Error("Chancellor choices not found.");
-            }
+          if (isChancellor && newState.chancellorChoices) {
             this.queueAlert(
               <ChancellorLegislativePrompt
                 fascistPolicies={newState.fascistPolicies}
-                showError={(message: string) =>
-                  this.setState({ snackbarMessage: message })
-                }
+                showError={(message: string) => this.showSnackBar(message)}
                 policyOptions={newState.chancellorChoices}
                 sendWSCommand={this.sendWSCommand}
-                // Disable if veto has already happened
                 enableVeto={
                   newState.fascistPolicies === 5 && !newState.vetoOccurred
                 }
@@ -1198,7 +1989,7 @@ class App extends Component<{}, AppState> {
 
         case STATE_LEGISLATIVE_PRESIDENT_VETO:
           this.queueStatusMessage(
-            "El canciller ha solicitado vetar la agenda. Esperando la decisión del presidente."
+            `${newState.chancellor} solicitó veto. Esperando la decisión de ${newState.president}.`
           );
           if (isPresident) {
             this.queueAlert(
@@ -1213,10 +2004,7 @@ class App extends Component<{}, AppState> {
 
         case STATE_PP_PEEK:
           this.queueEventUpdate("PODER PRESIDENCIAL");
-          if (isPresident) {
-            if (!newState.peek) {
-              throw new Error("Peek policies not found.");
-            }
+          if (isPresident && newState.peek) {
             this.queueAlert(
               <PeekPrompt
                 policies={newState.peek}
@@ -1226,7 +2014,7 @@ class App extends Component<{}, AppState> {
             );
           } else {
             this.queueStatusMessage(
-              "Espiar: el presidente está viendo las próximas 3 leyes."
+              `Espiar: ${newState.president} está viendo las próximas 3 leyes.`
             );
           }
           break;
@@ -1239,7 +2027,7 @@ class App extends Component<{}, AppState> {
             );
           } else {
             this.queueStatusMessage(
-              "Elección especial: el presidente está eligiendo al próximo presidente."
+              `Elección especial: ${newState.president} está eligiendo al próximo Presidente.`
             );
           }
           break;
@@ -1253,7 +2041,7 @@ class App extends Component<{}, AppState> {
             );
           } else {
             this.queueStatusMessage(
-              "Ejecución: el presidente está eligiendo a un jugador para ejecutar."
+              `Ejecución: ${newState.president} está eligiendo a un jugador para ejecutar.`
             );
           }
           break;
@@ -1266,17 +2054,15 @@ class App extends Component<{}, AppState> {
             );
           } else {
             this.queueStatusMessage(
-              "Investigación: el presidente está eligiendo a un jugador para investigar."
+              `Investigación: ${newState.president} está eligiendo a un jugador para investigar.`
             );
           }
           break;
 
         case STATE_POST_LEGISLATIVE:
-          // Show results of any special elections, executions, or investigations.
           switch (newState.lastState) {
             case STATE_PP_ELECTION:
-              if (!isPresident) {
-                console.log("Special Election Alert: " + newState.targetUser);
+              if (!isPresident && !isInitialHydration) {
                 this.queueAlert(
                   <ButtonPrompt
                     label={"ELECCIÓN ESPECIAL"}
@@ -1302,13 +2088,14 @@ class App extends Component<{}, AppState> {
               }
               break;
             case STATE_PP_EXECUTION:
-              // If player was executed
-              this.showExecutionResults(name, newState);
+              if (!isInitialHydration) {
+                this.showExecutionResults(name, newState);
+              }
               break;
             case STATE_PP_INVESTIGATE:
-              if (!isPresident) {
-                let isTarget = newState.targetUser === name;
-                let footerText = isTarget
+              if (!isPresident && !isTable && !isInitialHydration) {
+                const isTarget = newState.targetUser === name;
+                const footerText = isTarget
                   ? `Has sido investigado por ${newState[PARAM_PRESIDENT]}. El presidente ahora conoce tu afiliación.`
                   : `${newState.targetUser} ha sido investigado por ${newState[PARAM_PRESIDENT]}. El presidente ahora conoce su afiliación.`;
                 this.queueAlert(
@@ -1325,41 +2112,42 @@ class App extends Component<{}, AppState> {
                       players={[newState.targetUser!]}
                     />
                   </ButtonPrompt>,
-                  true
+                  false
                 );
-              } else {
-                // Is President; do nothing because we handle the
-                // response directly from the server.
               }
               break;
-            case STATE_PP_PEEK: // No additional case is necessary for peeking.
+            case STATE_PP_PEEK:
             default:
           }
 
           this.queueStatusMessage(
-            "Esperando a que el presidente termine su mandato."
+            newState.lastState === STATE_PP_INVESTIGATE && isTable
+              ? `${newState.targetUser} fue investigado por ${newState.president}. Esperando fin de mandato.`
+              : `Esperando a que ${newState.president} termine su mandato.`
           );
           break;
 
         case STATE_LIBERAL_VICTORY_EXECUTION:
         case STATE_FASCIST_VICTORY_ELECTION:
         case STATE_FASCIST_VICTORY_POLICY:
-        case STATE_LIBERAL_VICTORY_POLICY:
-          // Show normal enactments when victory events happen.
-          if (newState.state === STATE_LIBERAL_VICTORY_EXECUTION) {
+        case STATE_LIBERAL_VICTORY_POLICY: {
+          if (
+            !isInitialHydration &&
+            newState.state === STATE_LIBERAL_VICTORY_EXECUTION
+          ) {
             this.showExecutionResults(name, newState);
           }
-          if (newState.state === STATE_FASCIST_VICTORY_ELECTION) {
+          if (
+            !isInitialHydration &&
+            newState.state === STATE_FASCIST_VICTORY_ELECTION
+          ) {
             this.addAnimationToQueue(() => this.showVotes(newState));
           }
-          // Policies will already be shown for policy-based victories.
-          // If the game was won via election, show the votes.
 
-          // Divide fascist and liberal players.
           const fascistPlayers: string[] = [];
           const liberalPlayers: string[] = [];
           newState.playerOrder.forEach((player) => {
-            const role = newState.players[player].id;
+            const role = newState.players[player]?.id;
             if (role === Role.FASCIST || role === Role.HITLER) {
               fascistPlayers.push(player);
             } else {
@@ -1367,40 +2155,23 @@ class App extends Component<{}, AppState> {
             }
           });
 
-          let victoryMessage: string,
-            messageClass: string,
-            headerImage: string,
-            headerAlt: string;
+          let victoryMessage = "";
+          let messageClass = "highlight";
+          let headerImage = VictoryFascistHeader;
+          let headerAlt = "";
           let players: string[] = [];
-          let state = newState.state;
-          let fascistVictoryPolicy = state === STATE_FASCIST_VICTORY_POLICY;
-          let fascistVictoryElection = state === STATE_FASCIST_VICTORY_ELECTION;
-          let liberalVictoryPolicy = state === STATE_LIBERAL_VICTORY_POLICY;
-          let liberalVictoryExecution =
-            state === STATE_LIBERAL_VICTORY_EXECUTION;
-          let playerID = newState.players[name].id;
-          let playerWon =
-            (playerID === Role.LIBERAL &&
-              (liberalVictoryExecution || liberalVictoryPolicy)) ||
-            (playerID !== Role.LIBERAL &&
-              (fascistVictoryElection || fascistVictoryPolicy));
+          const st = newState.state;
+          const fascistVictoryPolicy = st === STATE_FASCIST_VICTORY_POLICY;
+          const fascistVictoryElection = st === STATE_FASCIST_VICTORY_ELECTION;
+          const liberalVictoryPolicy = st === STATE_LIBERAL_VICTORY_POLICY;
+          const liberalVictoryExecution =
+            st === STATE_LIBERAL_VICTORY_EXECUTION;
 
-          // Register player victory/loss with analytics.
-          // TODO: Only register if player is host, or if player is the only
-          // non-bot player in the game.
-          if (playerWon) {
-            ReactGA.event({
-              category: "Victory",
-              action: playerID + " team won the game.",
-            });
-          } else {
-            ReactGA.event({
-              category: "Loss",
-              action: playerID + " team lost the game.",
-            });
-          }
+          const dictatorName = getMatchDictator(
+            newState.playerOrder,
+            newState.dictatorName
+          );
 
-          const dictatorName = getMatchDictator(newState.playerOrder);
           if (fascistVictoryElection || fascistVictoryPolicy) {
             players = fascistPlayers.concat(liberalPlayers);
             headerImage = VictoryFascistHeader;
@@ -1422,36 +2193,32 @@ class App extends Component<{}, AppState> {
               victoryMessage = `¡Los demócratas ejecutaron a ${dictatorName}!`;
             }
           }
-          if (DEBUG) {
-            console.log("Player ordering: " + players);
-          }
+
           this.addAnimationToQueue(() => {
             this.setState({
               alertContent: (
                 <ButtonPrompt
-                  renderLabel={() => {
-                    return (
-                      <>
-                        <img
-                          src={headerImage}
-                          alt={headerAlt}
-                          id={"victory-header"}
-                        />
-                        <p
-                          style={{ textAlign: "center" }}
-                          className={messageClass}
-                        >
-                          {victoryMessage}
-                        </p>
-                      </>
-                    );
-                  }}
+                  renderLabel={() => (
+                    <>
+                      <img
+                        src={headerImage}
+                        alt={headerAlt}
+                        id={"victory-header"}
+                      />
+                      <p
+                        style={{ textAlign: "center" }}
+                        className={messageClass}
+                      >
+                        {victoryMessage}
+                      </p>
+                    </>
+                  )}
                   buttonText={"VOLVER A LA SALA"}
                   buttonOnClick={() => {
                     this.gameOver = false;
                     this.reconnectOnConnectionClosed = true;
-                    this.tryOpenWebSocket(this.state.name, this.state.lobby);
-                    this.hideAlertAndFinish();
+                    this.clearAnimationQueue();
+                    this.hideAlertAndFinish(false);
                     this.setState({
                       page: PAGE.LOBBY,
                       gameState: DEFAULT_GAME_STATE,
@@ -1461,6 +2228,19 @@ class App extends Component<{}, AppState> {
                       drawDeckSize: 17,
                       discardDeckSize: 0,
                     });
+                    if (this.state.isTableMode) {
+                      this.openTableWebSocket(
+                        this.state.lobby,
+                        this.state.tableToken,
+                        this.state.expiresAt
+                      );
+                    } else {
+                      this.openRemoteWebSocket(
+                        this.state.name,
+                        this.state.lobby,
+                        this.state.sessionToken
+                      );
+                    }
                   }}
                 >
                   <PlayerDisplay
@@ -1469,7 +2249,7 @@ class App extends Component<{}, AppState> {
                     showRoles={true}
                     showLabels={false}
                     useAsButtons={false}
-                    user={this.state.name}
+                    user={name}
                     gameState={newState}
                   />
                 </ButtonPrompt>
@@ -1481,13 +2261,23 @@ class App extends Component<{}, AppState> {
           this.reconnectOnConnectionClosed = false;
           this.websocket?.close();
           break;
+        }
 
         default:
-        // Do nothing
+          break;
       }
+    } else if (
+      isTable &&
+      newState.state === STATE_CHANCELLOR_NOMINATION &&
+      oldState.unseenRolePlayers &&
+      oldState.unseenRolePlayers.length > 0 &&
+      (!newState.unseenRolePlayers || newState.unseenRolePlayers.length === 0)
+    ) {
+      this.queueStatusMessage(
+        `Esperando a que ${newState.president} nomine a un Canciller.`
+      );
     }
 
-    // Update the draw decks
     this.addAnimationToQueue(() => {
       this.setState({
         drawDeckSize: newState.drawSize,
@@ -1497,50 +2287,34 @@ class App extends Component<{}, AppState> {
     });
   }
 
-  //// Animation Handling
-  // <editor-fold desc="Animation Handling">
+  //// Animation Queue
 
-  /**
-   * Plays the next animation in the queue if it exists.
-   * @effects If {@code this.animationQueue} is not empty,
-   *          removes the function at the front of the animation queue and calls it.
-   */
   onAnimationFinish() {
     if (this.animationQueue.length > 0) {
-      let func = this.animationQueue.shift();
+      const func = this.animationQueue.shift();
       if (func !== undefined) {
-        func(); //call the function.
+        func();
       }
     } else {
-      // the animation queue is empty, so we set a flag.
       this.allAnimationsFinished = true;
       this.setState({ allAnimationsFinished: true });
     }
   }
 
-  /**
-   * Clears the animation queue and ends any currently playing animations.
-   */
   clearAnimationQueue() {
     this.allAnimationsFinished = true;
     this.setState({ allAnimationsFinished: true });
     this.animationQueue = [];
   }
 
-  /**
-   * Adds the specified animation to the end of the queue.
-   * @param func {function} the function to add to the animation queue.
-   * @effects Adds the function to the back of the animation queue. If no animations are currently playing,
-   *          starts the specified animation.
-   */
   addAnimationToQueue(func: () => void) {
     this.animationQueue.push(func);
     if (this.allAnimationsFinished) {
       this.allAnimationsFinished = false;
       this.setState({ allAnimationsFinished: false });
-      let func = this.animationQueue.shift();
-      if (func !== undefined) {
-        func(); //call the function.
+      const next = this.animationQueue.shift();
+      if (next !== undefined) {
+        next();
       }
     }
   }
@@ -1550,11 +2324,10 @@ class App extends Component<{}, AppState> {
     setTimeout(() => {
       this.setState({ showVotes: true });
     }, 1000);
-    // Calculate final result:
 
     let noVotes = 0;
     let yesVotes = 0;
-    Object.values(newState.userVotes).forEach((value) => {
+    Object.values(newState.userVotes || {}).forEach((value) => {
       if (value) {
         yesVotes++;
       } else {
@@ -1581,28 +2354,15 @@ class App extends Component<{}, AppState> {
     }, 6500);
   }
 
-  /**
-   * Adds a listener to be called when the server returns an 'OK' status.
-   * @param func The function to be called.
-   * @effects adds the listener to the queue of functions. When the server returns an 'OK' status, all of the
-   *          listeners will be called and then cleared from the queue.
-   */
   addServerOKListener(func: () => void) {
     this.okMessageListeners.push(func);
   }
 
-  /**
-   * Hides the CustomAlert and marks this animation as finished.
-   * @param delayExit {boolean} When true, delays advancing the animation queue until after the alert is hidden.
-   * @effects: Sets {@code this.state.showAlert} to false and hides the CustomAlert.
-   *           If delayExit is true, waits until the CustomAlert is done hiding before advancing the animation queue.
-   *           Otherwise, immediately queues the next animation.
-   */
   hideAlertAndFinish(delayExit = true) {
     this.setState({ showAlert: false });
     if (delayExit) {
       setTimeout(() => {
-        this.setState({ alertContent: <div /> }); // reset the alert box contents
+        this.setState({ alertContent: <div /> });
         this.onAnimationFinish();
       }, CUSTOM_ALERT_FADE_DURATION);
     } else {
@@ -1611,13 +2371,6 @@ class App extends Component<{}, AppState> {
     }
   }
 
-  /**
-   * Shows the eventBar for a set period of time.
-   * @param message {String} the message for the Event Bar to be fully visible.
-   * @param duration {Number} the duration (in ms) for the Event Bar to be visible. (default is 3000 ms).
-   * @effects Adds a function to the animation queue that, when called, shows the EventBar with the given message
-   *          for {@code duration} ms, then advances to the next animation when finished.
-   */
   queueEventUpdate(message: string, duration = 2000) {
     this.addAnimationToQueue(() => {
       this.setState({
@@ -1633,35 +2386,18 @@ class App extends Component<{}, AppState> {
     });
   }
 
-  /**
-   * Adds a CustomAlert to the animation queue.
-   * @param content {html} the contents to be shown in the AlertBox.
-   * @param closeOnOK {boolean} whether to close the alert when the server responds with an ok message. (default = true)
-   * @effects Adds a new function to the animation queue that, when called, causes a CustomAlert with the
-   *          given {@code content} to appear. If {@code closeOnOK} is true, once shown, the alert box will
-   *          be closed when the server responds with an 'ok' to any command. (There will be a short delay before the
-   *          animation queue advances if not waiting for a server response.)
-   */
-  queueAlert(content: React.JSX.Element, closeOnOK = true) {
+  queueAlert(content: JSX.Element, closeOnOK = true) {
     this.addAnimationToQueue(() => {
       this.setState({
         alertContent: content,
         showAlert: true,
       });
       if (closeOnOK) {
-        // Remove the exit delay if waiting for the server response, because otherwise the player will lag
-        // behind everyone else.
         this.addServerOKListener(() => this.hideAlertAndFinish(false));
       }
     });
   }
 
-  /**
-   * Adds an update to the status message to the animation queue.
-   * @param message {String} the text for the status bar to display.
-   * @effects Adds a new function to the animation queue that, when called, updates {@code this.state.statusBarText} to
-   *          the message provided then instantly advances the animation queue.
-   */
   queueStatusMessage(message: string) {
     this.addAnimationToQueue(() => {
       this.setState({ statusBarText: message });
@@ -1669,15 +2405,15 @@ class App extends Component<{}, AppState> {
     });
   }
 
-  // </editor-fold>
-
-  /**
-   * Renders the game page.
-   */
   renderGamePage() {
+    const { isTableMode, gameState, localPlayers } = this.state;
+    const isTableView = Boolean(isTableMode || gameState.isTableView);
+    const pendingLocalActions = gameState.pendingLocalActions || {};
+    const gameFinished = isVictoryState(gameState.state);
+
     return (
-      <div className="App" style={{ textAlign: "center" }}>
-        <header className="App-header">EL DICTADOR SECRETO</header>
+      <div className="app-shell App" style={{ textAlign: "center" }}>
+        {this.renderTopBar()}
 
         <CustomAlert show={this.state.showAlert}>
           {this.state.alertContent}
@@ -1688,74 +2424,130 @@ class App extends Component<{}, AppState> {
           message={this.state.eventBarMessage}
         />
 
-        <div style={{ backgroundColor: "var(--backgroundDark)" }}>
-          <PlayerDisplay
-            gameState={this.state.gameState}
-            user={this.state.name}
-            showVotes={this.state.showVotes}
-            showBusy={this.state.allAnimationsFinished} // Only show busy when there isn't an active animation.
-            playerDisabledFilter={DISABLE_EXECUTED_PLAYERS}
+        {isTableView && (
+          <PinPadModal
+            open={this.state.pinModalOpen}
+            target={this.state.pinTarget}
+            actionHint={this.state.pinActionHint}
+            viewIntent={this.state.pinViewIntent}
+            localPlayers={localPlayers}
+            icons={gameState.icon || this.state.icons}
+            privateView={this.state.privateView}
+            investigationResult={this.state.tableInvestigationResult}
+            awaitingInvestigation={this.state.awaitingTableInvestigation}
+            pinError={this.state.pinError}
+            pinErrorSeq={this.state.pinErrorSeq}
+            unlocking={this.state.pinUnlocking}
+            onChooseTarget={(playerName) =>
+              this.setState({ pinTarget: playerName, pinError: "" })
+            }
+            onSubmitPin={this.handleSubmitPin}
+            onAckRoleReveal={this.handleAckRoleReveal}
+            onDelegatedAction={this.sendDelegatedCommand}
+            onShowError={this.showSnackBar}
+            onLock={this.handleLockTable}
           />
-        </div>
+        )}
 
-        <StatusBar>{this.state.statusBarText}</StatusBar>
+        <main className="game-shell">
+          <div style={{ backgroundColor: "var(--backgroundDark)" }}>
+            <PlayerDisplay
+              gameState={gameState}
+              user={isTableView ? "" : this.state.name}
+              showVotes={this.state.showVotes}
+              showBusy={this.state.allAnimationsFinished}
+              playerDisabledFilter={DISABLE_EXECUTED_PLAYERS}
+            />
+          </div>
 
-        <div style={{ display: "inline-block" }}>
-          <div
-            id={"Board Layout"}
-            style={{
-              alignItems: "center",
-              display: "flex",
-              flexDirection: "column",
-              margin: "10px auto",
-            }}
-          >
+          <StatusBar>{this.state.statusBarText}</StatusBar>
+
+          <div className="board-section">
             <div
+              id={"Board Layout"}
               style={{
-                display: "flex",
-                flexDirection: "row",
                 alignItems: "center",
-                marginTop: "15px",
+                display: "flex",
+                flexDirection: "column",
+                margin: "10px auto",
               }}
             >
-              <Deck cardCount={this.state.drawDeckSize} deckType={"DRAW"} />
+              <div className="controls-strip">
+                <Deck cardCount={this.state.drawDeckSize} deckType={"DRAW"} />
 
-              <div style={{ margin: "auto auto" }}>
-                <button
-                  disabled={
-                    this.state.gameState[PARAM_STATE] !==
-                      STATE_POST_LEGISLATIVE ||
-                    this.state.name !== this.state.gameState[PARAM_PRESIDENT]
-                  }
-                  onClick={() => {
-                    this.sendWSCommand({ command: WSCommandType.END_TERM });
-                  }}
-                >
-                  {" "}
-                  TERMINAR MANDATO
-                </button>
+                <div style={{ margin: "auto auto" }}>
+                  {!isTableView && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={
+                        gameState[PARAM_STATE] !== STATE_POST_LEGISLATIVE ||
+                        this.state.name !== gameState[PARAM_PRESIDENT]
+                      }
+                      onClick={() => {
+                        this.sendWSCommand({ command: WSCommandType.END_TERM });
+                      }}
+                    >
+                      TERMINAR MANDATO
+                    </button>
+                  )}
 
-                <PlayerPolicyStatus
-                  numFascistPolicies={this.state.fascistPolicies}
-                  numLiberalPolicies={this.state.liberalPolicies}
-                  playerCount={this.state.gameState.playerOrder.length}
+                  <PlayerPolicyStatus
+                    numFascistPolicies={this.state.fascistPolicies}
+                    numLiberalPolicies={this.state.liberalPolicies}
+                    playerCount={gameState.playerOrder.length}
+                  />
+                </div>
+
+                <Deck
+                  cardCount={this.state.discardDeckSize}
+                  deckType={"DISCARD"}
                 />
               </div>
 
-              <Deck
-                cardCount={this.state.discardDeckSize}
-                deckType={"DISCARD"}
+              <Board
+                numPlayers={gameState.playerOrder.length}
+                numFascistPolicies={this.state.fascistPolicies}
+                numLiberalPolicies={this.state.liberalPolicies}
+                electionTracker={this.state.electionTracker}
               />
             </div>
-
-            <Board
-              numPlayers={this.state.gameState.playerOrder.length}
-              numFascistPolicies={this.state.fascistPolicies}
-              numLiberalPolicies={this.state.liberalPolicies}
-              electionTracker={this.state.electionTracker}
-            />
           </div>
-        </div>
+
+          {isTableView && !gameFinished && (
+            <TableActionDock
+              gameState={gameState}
+              localPlayers={localPlayers}
+              pendingLocalActions={pendingLocalActions}
+              onSelectPlayerAction={(playerName, action) => {
+                this.setState({
+                  pinModalOpen: true,
+                  pinTarget: playerName,
+                  pinActionHint: action,
+                  pinViewIntent: action ? "ACTION" : "VIEW_ROLE",
+                  pinError: "",
+                  pinUnlocking: false,
+                  privateView: null,
+                  tableInvestigationResult: null,
+                });
+              }}
+              onConsultRole={() => {
+                const autoTarget =
+                  localPlayers.length === 1 ? localPlayers[0] : "";
+                this.setState({
+                  pinModalOpen: true,
+                  pinTarget: autoTarget,
+                  pinActionHint: "",
+                  pinViewIntent: "VIEW_ROLE",
+                  pinError: "",
+                  pinUnlocking: false,
+                  privateView: null,
+                  tableInvestigationResult: null,
+                });
+              }}
+            />
+          )}
+        </main>
 
         <div style={{ textAlign: "center" }}>
           <div id="snackbar">{this.state.snackbarMessage}</div>
@@ -1764,39 +2556,29 @@ class App extends Component<{}, AppState> {
     );
   }
 
-  //</editor-fold>
-
   render() {
-    // Check URL params. If joining from a lobby link, open the lobby with the given code.
-    let url = window.location.search;
-    let lobby = new URLSearchParams(url).get("lobby");
-    if (lobby !== null && !this.state.lobbyFromURL) {
-      ReactGA.event({
-        category: "Lobby Link",
-        action: "User is using a lobby link.",
-      });
-      this.setState({
-        joinLobby: lobby.toUpperCase().substr(0, 4),
-        lobbyFromURL: true,
-      });
-    }
-
-    let page_render;
+    let pageRender;
     switch (this.state.page) {
       case PAGE.LOBBY:
-        page_render = this.renderLobbyPage();
+        pageRender = this.renderLobbyPage();
         break;
       case PAGE.GAME:
-        page_render = this.renderGamePage();
+        pageRender = this.renderGamePage();
         break;
-      case PAGE.LOGIN: // login is default
+      case PAGE.LOGIN:
       default:
-        page_render = this.renderLoginPage();
+        pageRender = this.renderLoginPage();
     }
+
     return (
       <>
         <HelmetMetaData />
-        {page_render}
+        {pageRender}
+        <HowToPlayModal
+          open={this.state.showGuide}
+          isFirstVisit={this.state.isFirstVisitGuide}
+          onClose={this.handleCloseGuide}
+        />
       </>
     );
   }

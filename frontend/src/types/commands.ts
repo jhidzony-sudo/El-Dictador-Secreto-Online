@@ -1,5 +1,4 @@
-// TODO: Change these all to camelCase
-export const enum WSCommandType {
+export enum WSCommandType {
   PING = "ping",
   START_GAME = "start-game",
   GET_STATE = "get-state",
@@ -19,6 +18,14 @@ export const enum WSCommandType {
   // Policy action
   REGISTER_CHANCELLOR_CHOICE = "register-chancellor-choice",
   REGISTER_PRESIDENT_CHOICE = "register-president-choice",
+  // Table mode management & PIN privacy
+  ADD_LOCAL_PLAYER = "add-local-player",
+  REMOVE_LOCAL_PLAYER = "remove-local-player",
+  SELECT_LOCAL_ICON = "select-local-icon",
+  KICK_PLAYER = "kick-player",
+  UNLOCK_PLAYER = "unlock-player",
+  ACK_ROLE_REVEAL = "ack-role-reveal",
+  LOCK_TABLE = "lock-table",
 }
 
 /** All possible commands and associated parameters. */
@@ -37,23 +44,34 @@ export type ServerRequestPayload =
   | { command: WSCommandType.GET_INVESTIGATION; target: string }
   | { command: WSCommandType.REGISTER_VOTE; vote: boolean }
   | { command: WSCommandType.REGISTER_CHANCELLOR_CHOICE; choice: number }
-  | { command: WSCommandType.REGISTER_PRESIDENT_CHOICE; choice: number };
+  | { command: WSCommandType.REGISTER_PRESIDENT_CHOICE; choice: number }
+  | {
+      command: WSCommandType.ADD_LOCAL_PLAYER;
+      target: string;
+      pin: string;
+      icon?: string;
+    }
+  | { command: WSCommandType.REMOVE_LOCAL_PLAYER; target: string }
+  | {
+      command: WSCommandType.SELECT_LOCAL_ICON;
+      target: string;
+      icon: string;
+    }
+  | { command: WSCommandType.KICK_PLAYER; target: string }
+  | { command: WSCommandType.UNLOCK_PLAYER; target: string; pin: string }
+  | {
+      command: WSCommandType.ACK_ROLE_REVEAL;
+      actor: string;
+      unlockToken: string;
+    }
+  | { command: WSCommandType.LOCK_TABLE };
 
 export type SendWSCommand = (payload: ServerRequestPayload) => void;
 
-/**
- * A WebSocket command to send to the server.
- * @param {WSCommandType} command The command type.
- * @param {string} lobby The lobby to send the command to.
- * @param {string} name The name of the player sending the command.
- *
- * Optional, depending on command:
- * @param {number} icon The icon to select.
- * @param {string} target The target of the command. Used for powers and nominations.
- * @param {boolean} vote The vote to register.
- * @param {number} choice The policy index to register.
- */
 export type WSCommand = {
-  name: string;
   lobby: string;
+  name?: string;
+  tableToken?: string;
+  actor?: string;
+  unlockToken?: string;
 } & ServerRequestPayload;

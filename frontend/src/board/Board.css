@@ -3,26 +3,34 @@
 #board-container {
     display: flex;
     flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
 }
 
 #board-group {
-    margin:4px 10px;
-    position:relative;
+    margin: 4px 10px;
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
 }
 
 #board {
-    min-width: 40vmin;
-    width: 90vmin;
-    max-width: 90vw;
+    display: block;
+    min-width: 260px;
+    width: min(92vw, 760px);
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
-
 
 /****** Policy Tiles *******/
 
 #policy {
     position: absolute;
     width: 10%;
-    top:30%;
+    top: 30%;
     image-rendering: pixelated;
 }
 
@@ -39,25 +47,24 @@
 }
 
 @-webkit-keyframes appear {
-    0% {opacity: 0; top: 10%;}
-    100% {opacity: 1; top: 10%;}
+    0% { opacity: 0; top: 10%; }
+    100% { opacity: 1; top: 10%; }
 }
 
 @keyframes appear {
-    0% {opacity: 0; top: 10%;}
-    100% {opacity: 1; top: 10%;}
+    0% { opacity: 0; top: 10%; }
+    100% { opacity: 1; top: 10%; }
 }
 
 @-webkit-keyframes drop {
-    0% {top: 10%;}
-    100% {top:30%;}
+    0% { top: 10%; }
+    100% { top: 30%; }
 }
 
 @keyframes drop {
-    0% {top: 10%;}
-    100% {top:30%;}
+    0% { top: 10%; }
+    100% { top: 30%; }
 }
-
 
 /* Election Tracker Animations */
 #election-tracker {

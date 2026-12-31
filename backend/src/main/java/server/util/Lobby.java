@@ -4,6 +4,7 @@ import game.CpuPlayer;
 import game.GameState;
 import game.SecretHitlerGame;
 import io.javalin.websocket.WsContext;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +12,10 @@ import server.SecretHitlerServer;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,84 +24,249 @@ import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.stream.Collectors;
 
 /**
- * A Lobby holds a collection of websocket connections, each representing a
- * player.
- * It maintains the game that the connections are associated with.
+ * A Lobby holds players (both remote websocket connections and local tabletop
+ * players protected by 4-digit PINs) along with the active {@link SecretHitlerGame}.
  *
- * A user is defined as an active websocket connection.
+ * <p>Supports remote mode, Center-of-Table mode ({@code mode=table}), and mixed
+ * mode simultaneously, with a 15-minute inactivity TTL and full serialization
+ * support for Firestore persistence across Cloud Run cold starts.
  */
 public class Lobby implements Serializable {
 
+    private static final long serialVersionUID = 2L;
+
+    public static final String[] DICTATOR_NAMES = {
+            "Hitler",
+            "Pinochet",
+            "Trujillo",
+            "Somoza",
+            "Videla",
+            "Stroessner",
+            "Porfirio Díaz"
+    };
+
+    private static final String[] LATIN_BOT_NAMES = {
+            "Bolívar", "Juárez", "San Martín", "Martí", "Hidalgo",
+            "Morelos", "Sucre", "O'Higgins", "Miranda", "Artigas"
+    };
+
+    public static final int MAX_PORTRAIT_ID = 20;
+    public static final int MAX_NAME_LENGTH = 12;
+    public static final long UNLOCK_TTL_MS = 120_000L;
+    public static final int PIN_MAX_ATTEMPTS = 5;
+    public static final long PIN_RATE_LIMIT_WINDOW_MS = 30_000L;
+
+    public static long LOBBY_TIMEOUT_DURATION_IN_MIN = 15;
+    public static float CPU_ACTION_DELAY_IN_SEC = 4;
+
+    static final String DEFAULT_ICON = "p_default";
+
+    private static final Logger logger = LoggerFactory.getLogger(Lobby.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int MAX_TIMER_SCHEDULING_ATTEMPTS = 2;
+
+    // ==================== Persistent (Serializable) State ====================
+
     private SecretHitlerGame game;
 
-    // These two marked transient because they track currently active/connected
-    // users.
-    transient private ConcurrentHashMap<WsContext, String> userToUsername;
-    transient private Queue<String> activeUsernames;
+    /** Ordered list/queue of all human players currently in the lobby (local + remote, including temporarily disconnected). */
+    private final ConcurrentLinkedQueue<String> activeUsernames;
 
-    final private Set<String> usersInGame;
-    final private ConcurrentHashMap<String, String> usernameToIcon;
+    /** Human players participating in the current match. */
+    private final Set<String> usersInGame;
+
+    /** Player name -> portrait id (e.g. "p1".."p20" or "p_default"). Includes bots while in game. */
+    private final ConcurrentHashMap<String, String> usernameToIcon;
+
+    /** Remembers preferred portraits for players across reconnects/rematches. */
+    private final ConcurrentHashMap<String, String> usernameToPreferredIcon;
 
     private Set<CpuPlayer> cpuPlayers;
-
-    /* Used to reassign users to previously chosen images if they disconnect */
-    final private ConcurrentHashMap<String, String> usernameToPreferredIcon;
-
-    public static long LOBBY_TIMEOUT_DURATION_IN_MIN = 10;
-    public static float PLAYER_TIMEOUT_IN_SEC = 3;
-    public static float CPU_ACTION_DELAY_IN_SEC = 4;
     private long timeout;
 
-    private static Logger logger = LoggerFactory.getLogger(Lobby.class);
+    /** Secret session token authenticating the Center-of-Table device. */
+    private final String tableSessionToken;
 
-    private static int MAX_TIMER_SCHEDULING_ATTEMPTS = 2;
-    transient private Timer userTimeoutTimer = new Timer();
-    transient private Timer cpuTickTimer = new Timer();
+    /** Ordered list of local table player names (using 4-digit PIN privacy). */
+    private final List<String> localPlayers;
 
-    static String DEFAULT_ICON = "p_default";
+    /** Local player name -> salted SHA-256 hex digest of PIN. */
+    private final ConcurrentHashMap<String, String> localPlayerPinHashes;
+
+    /** Local player name -> random salt hex string. */
+    private final ConcurrentHashMap<String, String> localPlayerPinSalts;
+
+    /** Remote player name -> reconnect session token. */
+    private final ConcurrentHashMap<String, String> playerSessionTokens;
+
+    /** Local players who have not yet viewed and acknowledged their role at the start of the current match. */
+    private final Set<String> unseenRolePlayers;
+
+    /** Server-selected dictator character name for the current match. */
+    private String dictatorName;
+
+    // ==================== Transient (Runtime-Only) State ====================
+
+    transient private ConcurrentHashMap<WsContext, String> userToUsername;
+    transient private WsContext tableConnection;
+    transient private Set<String> disconnectedPlayers;
+    transient private String activeUnlockedPlayer;
+    transient private String activeUnlockToken;
+    transient private long activeUnlockExpiresAt;
+    transient private ConcurrentHashMap<String, List<Long>> failedPinAttempts;
+    transient private Timer cpuTickTimer;
+    transient private Runnable onStateChangedCallback;
 
     /**
-     * Constructs a new Lobby.
+     * Constructs a new Lobby with a 15-minute TTL and a fresh random table session token.
      */
     public Lobby() {
-        userToUsername = new ConcurrentHashMap<WsContext, String>();
-        activeUsernames = new ConcurrentLinkedQueue<>();
-        usersInGame = new ConcurrentSkipListSet<>();
-        usernameToIcon = new ConcurrentHashMap<>();
-        usernameToPreferredIcon = new ConcurrentHashMap<>();
-        cpuPlayers = new ConcurrentSkipListSet<>();
+        this.activeUsernames = new ConcurrentLinkedQueue<>();
+        this.usersInGame = new ConcurrentSkipListSet<>();
+        this.usernameToIcon = new ConcurrentHashMap<>();
+        this.usernameToPreferredIcon = new ConcurrentHashMap<>();
+        this.cpuPlayers = new ConcurrentSkipListSet<>();
+        this.tableSessionToken = generateRandomHexToken(12); // 24 hex chars
+        this.localPlayers = new ArrayList<>();
+        this.localPlayerPinHashes = new ConcurrentHashMap<>();
+        this.localPlayerPinSalts = new ConcurrentHashMap<>();
+        this.playerSessionTokens = new ConcurrentHashMap<>();
+        this.unseenRolePlayers = new ConcurrentSkipListSet<>();
+        this.dictatorName = null;
+
+        initTransientFields();
         resetTimeout();
     }
 
+    private void initTransientFields() {
+        this.userToUsername = new ConcurrentHashMap<>();
+        this.tableConnection = null;
+        this.disconnectedPlayers = ConcurrentHashMap.newKeySet();
+        this.activeUnlockedPlayer = null;
+        this.activeUnlockToken = null;
+        this.activeUnlockExpiresAt = 0L;
+        this.failedPinAttempts = new ConcurrentHashMap<>();
+        this.cpuTickTimer = new Timer("lobby-cpu-tick", true);
+        this.onStateChangedCallback = null;
+    }
+
+    private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        initTransientFields();
+
+        // After deserialization (e.g. Cloud Run cold start), no remote websockets are open yet.
+        // Mark all non-local human players as disconnected so their seats stay reserved for 15 min.
+        for (String name : activeUsernames) {
+            if (!localPlayers.contains(name)) {
+                disconnectedPlayers.add(name);
+            }
+        }
+        if (usersInGame != null) {
+            for (String name : usersInGame) {
+                if (!localPlayers.contains(name)) {
+                    disconnectedPlayers.add(name);
+                    if (!activeUsernames.contains(name)) {
+                        activeUsernames.add(name);
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== Timeout & Lifecycle ====================
+
     /**
-     * Resets the internal timeout for this lobby.
-     * 
-     * @effects The lobby will time out in {@code TIMEOUT_DURATION_MS} ms from now.
+     * Resets the internal timeout for this lobby to 15 minutes from now.
      */
     synchronized public void resetTimeout() {
-        // The timeout duration for the server. (currently 30 minutes)
-        long MS_PER_MINUTE = 1000 * 60;
-        timeout = System.currentTimeMillis() + MS_PER_MINUTE * LOBBY_TIMEOUT_DURATION_IN_MIN;
+        long msPerMinute = 1000L * 60L;
+        timeout = System.currentTimeMillis() + msPerMinute * LOBBY_TIMEOUT_DURATION_IN_MIN;
+    }
+
+    synchronized public long getTimeout() {
+        return timeout;
+    }
+
+    /** Package-private helper for unit tests to test expiration without sleeping. */
+    synchronized void setTimeout(long timeoutMs) {
+        this.timeout = timeoutMs;
     }
 
     /**
      * Returns whether the lobby has timed out.
-     * 
-     * @return true if the Lobby has timed out.
      */
     synchronized public boolean hasTimedOut() {
         return timeout <= System.currentTimeMillis();
     }
 
+    synchronized public void setOnStateChangedCallback(Runnable callback) {
+        this.onStateChangedCallback = callback;
+    }
+
+    private void notifyStateChanged() {
+        Runnable cb = this.onStateChangedCallback;
+        if (cb != null) {
+            try {
+                cb.run();
+            } catch (Exception e) {
+                logger.warn("Error in lobby state change callback: {}", e.getMessage());
+            }
+        }
+    }
+
+    // ==================== Table Session & Connection ====================
+
+    public String getTableSessionToken() {
+        return tableSessionToken;
+    }
+
+    synchronized public boolean isValidTableToken(String token) {
+        if (token == null || token.isEmpty() || tableSessionToken == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                tableSessionToken.getBytes(StandardCharsets.UTF_8),
+                token.getBytes(StandardCharsets.UTF_8));
+    }
+
     /**
-     * Returns the set of websocket connections connected to this Lobby.
-     * 
-     * @return a set of WsContexts, where each context is a user connected to the
-     *         Lobby.
+     * Attaches a websocket as the Center-of-Table connection.
+     *
+     * @return the previous table connection if one was replaced, or {@code null}.
+     */
+    synchronized public WsContext setTableConnection(WsContext ctx) {
+        WsContext previous = this.tableConnection;
+        this.tableConnection = ctx;
+        return Objects.equals(previous, ctx) ? null : previous;
+    }
+
+    synchronized public boolean isTableConnection(WsContext ctx) {
+        return ctx != null && Objects.equals(ctx, this.tableConnection);
+    }
+
+    synchronized public WsContext getTableConnection() {
+        return this.tableConnection;
+    }
+
+    synchronized public void removeTableConnection(WsContext ctx) {
+        if (ctx != null && Objects.equals(ctx, this.tableConnection)) {
+            this.tableConnection = null;
+            lockTable();
+        }
+    }
+
+    /**
+     * Returns all open websocket connections associated with this lobby (remote players + table).
      */
     synchronized public Set<WsContext> getConnections() {
-        return userToUsername.keySet();
+        Set<WsContext> all = new HashSet<>(userToUsername.keySet());
+        if (tableConnection != null) {
+            all.add(tableConnection);
+        }
+        return all;
     }
+
+    // ==================== Observers ====================
 
     /**
      * Returns the list of usernames currently in the lobby or game. Includes
@@ -104,240 +274,684 @@ public class Lobby implements Serializable {
      */
     synchronized public List<String> getUserNames() {
         if (game != null) {
-            return game.getPlayerList().stream().map(player -> player.getUsername()).collect(Collectors.toList());
+            return game.getPlayerList().stream()
+                    .map(player -> player.getUsername())
+                    .collect(Collectors.toList());
         } else {
-            return new ArrayList<String>(userToUsername.values());
+            return new ArrayList<>(activeUsernames);
         }
     }
 
-    /////// User Management
-    // <editor-fold desc="User Management">
-
-    /**
-     * Returns whether the given user (websocket connection) is in this lobby
-     * 
-     * @param context the Websocket context of a user.
-     * @return true iff the {@code context} is in this lobby.
-     */
-    synchronized public boolean hasUser(WsContext context) {
-        return userToUsername.containsKey(context);
+    synchronized public List<String> getActiveUsernames() {
+        return new ArrayList<>(activeUsernames);
     }
 
-    /**
-     * Returns whether a user with the given name exists in this lobby.
-     * 
-     * @param context the Websocket context of the user.
-     * @param name    the name of the user.
-     * @return true iff {@code context} is a user in the lobby with the name
-     *         {@code name}.
-     */
-    synchronized public boolean hasUser(WsContext context, String name) {
-        return userToUsername.containsKey(context) && userToUsername.get(context).equals(name);
+    synchronized public String getHostName() {
+        return activeUsernames.peek();
     }
 
-    /**
-     * Returns true if the lobby has a user with a given username.
-     * 
-     * @param name the username to check the Lobby for.
-     * @return true iff the username {@code name} is in this lobby.
-     */
-    synchronized public boolean hasUserWithName(String name) {
-        return userToUsername.values().contains(name);
+    synchronized public List<String> getLocalPlayers() {
+        return new ArrayList<>(localPlayers);
     }
 
-    /**
-     * Checks if a user can be added back to the lobby while a game is running.
-     * 
-     * @param name the name of the user to add.
-     * @return true if the user can be added. A user can only be added back if they
-     *         were in the current game but were then
-     *         removed from the lobby.
-     *
-     */
-    synchronized public boolean canAddUserDuringGame(String name) {
-        return (usersInGame.contains(name) && !activeUsernames.contains(name)); // the user was in the game but was
-                                                                                // disconnected.
+    synchronized public boolean isLocalPlayer(String name) {
+        return name != null && localPlayers.contains(name);
     }
 
-    /**
-     * Checks whether the lobby is full.
-     * 
-     * @return Returns true if the number of players in the lobby is {@literal >= }
-     *         {@code SecretHitlerGame.MAX_PLAYERS}.
-     */
-    synchronized public boolean isFull() {
-        return activeUsernames.size() >= SecretHitlerGame.MAX_PLAYERS;
-    }
-
-    /**
-     * Adds a user (websocket connection) to the lobby.
-     * 
-     * @param context the websocket connection context.
-     * @param name    the name of the player to be added.
-     * @throws IllegalArgumentException if a duplicate websocket is added, if there
-     *                                  is already a websocket with the
-     *                                  given name in the game, if the lobby is
-     *                                  full, if the player has a duplicate name,
-     *                                  or if a new player is added during a game.
-     * @modifies this
-     * @effects adds the given user to the lobby.
-     *          If the game has already started, the player can only join if a
-     *          player with the name {@name} was
-     *          previously in the same game but was removed.
-     */
-    synchronized public void addUser(WsContext context, String name) {
-        if (userToUsername.containsKey(context)) {
-            throw new IllegalArgumentException("Duplicate websockets cannot be added to a lobby.");
-        } else {
-            if (isInGame()) {
-                if (canAddUserDuringGame(name)) { // This username is in the game but is not currently connected.
-                    // allow the user to be connected.
-                    userToUsername.put(context, name);
-
-                    usernameToIcon.put(name, DEFAULT_ICON); // load default icon
-                    // Try setting the player's icon using their previous choice
-                    if (usernameToPreferredIcon.containsKey(name)) {
-                        String iconID = usernameToPreferredIcon.get(name);
-                        trySetUserIcon(iconID, context);
-                    }
-                } else {
-                    throw new IllegalArgumentException("Cannot add a new player to a lobby currently in a game.");
-                }
-            } else {
-                if (!isFull()) {
-                    if (!hasUserWithName(name)) { // This is a new user with a new name, so we add them to the Lobby.
-                        userToUsername.put(context, name);
-                        if (!activeUsernames.contains(name)) {
-                            activeUsernames.add(name);
-                        }
-                        // Set icon to default
-                        usernameToIcon.put(name, DEFAULT_ICON);
-                        // Attempt to retrieve previous icon (if it exists)
-                        if (usernameToPreferredIcon.containsKey(name)) {
-                            String iconID = usernameToPreferredIcon.get(name);
-                            trySetUserIcon(iconID, context);
-                        }
-                    } else {
-                        throw new IllegalArgumentException("Cannot add duplicate names.");
-                    }
-                } else {
-                    throw new IllegalArgumentException("Cannot add the player because the lobby is full.");
-                }
+    synchronized public List<String> getUnseenRolePlayers() {
+        List<String> ordered = new ArrayList<>();
+        for (String name : localPlayers) {
+            if (unseenRolePlayers.contains(name)) {
+                ordered.add(name);
             }
         }
+        return ordered;
     }
 
-    /**
-     * Removes a user from the Lobby.
-     * 
-     * @param context the websocket connection context of the player to remove.
-     * @throws IllegalArgumentException if {@code context} is not a user in the
-     *                                  Lobby.
-     * @modifies this
-     * @effects removes the user context (websocket connection) of the player from
-     *          the lobby.
-     */
-    synchronized public void removeUser(WsContext context) {
-        if (!hasUser(context)) {
-            throw new IllegalArgumentException("Cannot remove a websocket that is not in the Lobby.");
-        } else {
-            // Delay removing players from the list by adding it to a timer.
-            int delay_in_ms = (int) (PLAYER_TIMEOUT_IN_SEC * 1000);
-            final String username = userToUsername.get(context);
-
-            int timerSchedulingAttempts = 0;
-            while (timerSchedulingAttempts < MAX_TIMER_SCHEDULING_ATTEMPTS) {
-                try {
-                    userTimeoutTimer.schedule(new RemoveUserTask(username), delay_in_ms);
-                    break; // exit loop if successful
-                } catch (IllegalStateException e) {
-                    // Timer hit an error state and must be reset.
-                    userTimeoutTimer.cancel();
-                    userTimeoutTimer = new Timer();
-                    timerSchedulingAttempts++;
-                }
-            }
-            if (timerSchedulingAttempts == MAX_TIMER_SCHEDULING_ATTEMPTS) {
-                System.out.println("Failed to schedule removal of the user '" + username + "'.");
-            }
-
-            userToUsername.remove(context);
-        }
+    synchronized public boolean needsRoleReveal(String name) {
+        return name != null && unseenRolePlayers.contains(name);
     }
 
-    /**
-     * Small helper class for removing users from the active users queue.
-     */
-    class RemoveUserTask extends TimerTask {
-        private final String username;
-
-        RemoveUserTask(String username) {
-            this.username = username;
-        }
-
-        public void run() {
-            // If the user is still disconnected when the task runs, mark them as inactive
-            // and
-            // remove them from the lobby.
-            if (!userToUsername.values().contains(username) && activeUsernames.contains(username)) {
-                activeUsernames.remove(username);
-
-                if (usernameToIcon.containsKey(username)) {
-                    usernameToIcon.remove(username); // possible for users to disconnect before choosing icon
-                }
-                updateAllUsers();
+    synchronized public List<String> getDisconnectedPlayers() {
+        List<String> ordered = new ArrayList<>();
+        for (String name : activeUsernames) {
+            if (disconnectedPlayers.contains(name)) {
+                ordered.add(name);
             }
         }
+        return ordered;
     }
 
-    /**
-     * Returns the number of active users connected to the Lobby.
-     * 
-     * @return the number of active websocket connections currently in the lobby.
-     */
+    synchronized public boolean isDisconnected(String name) {
+        return name != null && disconnectedPlayers.contains(name);
+    }
+
+    synchronized public String getDictatorName() {
+        return dictatorName;
+    }
+
+    synchronized public Map<String, String> getUsernameToIconMap() {
+        return new HashMap<>(usernameToIcon);
+    }
+
+    synchronized public String getPlayerSessionToken(String name) {
+        return name == null ? null : playerSessionTokens.get(name);
+    }
+
+    synchronized public String getActiveUnlockedPlayer() {
+        if (activeUnlockedPlayer != null && System.currentTimeMillis() < activeUnlockExpiresAt) {
+            return activeUnlockedPlayer;
+        }
+        return null;
+    }
+
+    synchronized public Set<CpuPlayer> getCpuPlayers() {
+        return Collections.unmodifiableSet(new HashSet<>(cpuPlayers));
+    }
+
     synchronized public int getUserCount() {
         return activeUsernames.size();
     }
 
+    synchronized public boolean isFull() {
+        return activeUsernames.size() >= SecretHitlerGame.MAX_PLAYERS;
+    }
+
+    // ==================== Remote User Management ====================
+
+    synchronized public boolean hasUser(WsContext context) {
+        return context != null && userToUsername.containsKey(context);
+    }
+
+    synchronized public boolean hasUser(WsContext context, String name) {
+        return context != null && name != null
+                && userToUsername.containsKey(context)
+                && userToUsername.get(context).equals(name);
+    }
+
+    synchronized public boolean hasConnectedRemoteUser(String name) {
+        return name != null && userToUsername.containsValue(name);
+    }
+
     /**
-     * Sends a message to every connected user with the current game state.
-     * 
-     * @effects a message containing a JSONObject representing the state of the
-     *          SecretHitlerGame is sent
-     *          to each connected WsContext.
-     *          ({@code GameToJSONConverter.convert()}). Also
-     *          updates all connected CpuPlayers after a set amount of time.
+     * Returns true if any player (local, connected remote, or reserved disconnected remote)
+     * holds the given username in this lobby.
+     */
+    synchronized public boolean hasUserWithName(String name) {
+        return name != null && (activeUsernames.contains(name) || userToUsername.containsValue(name));
+    }
+
+    /**
+     * Checks if a user can be added back to the lobby while a game is running.
+     */
+    synchronized public boolean canAddUserDuringGame(String name) {
+        return canReconnectRemoteUser(name, null);
+    }
+
+    /**
+     * Determines whether a remote user can reconnect to their existing seat
+     * (either in lobby or mid-game) during the 15-minute persistence window.
+     */
+    synchronized public boolean canReconnectRemoteUser(String name, String token) {
+        if (name == null || name.isBlank() || isLocalPlayer(name)) {
+            return false;
+        }
+        String storedToken = playerSessionTokens.get(name);
+        boolean tokenProvided = token != null && !token.isEmpty();
+        boolean tokenMatches = tokenProvided && storedToken != null
+                && MessageDigest.isEqual(
+                        storedToken.getBytes(StandardCharsets.UTF_8),
+                        token.getBytes(StandardCharsets.UTF_8));
+
+        // If a token was explicitly provided and we have a stored token, it must match.
+        if (tokenProvided && storedToken != null && !tokenMatches) {
+            return false;
+        }
+
+        // Case 1: Player is currently marked disconnected (in lobby or in game).
+        if (disconnectedPlayers.contains(name)) {
+            return true;
+        }
+
+        // Case 2: Player was in this game and has no active connection.
+        if (isInGame() && usersInGame.contains(name) && !hasConnectedRemoteUser(name)) {
+            return true;
+        }
+
+        // Case 3: Player still has a stale active socket, but presented their valid sessionToken to take over.
+        if (hasConnectedRemoteUser(name) && tokenMatches) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Detaches any existing stale websocket connection for a reconnecting remote user.
+     */
+    synchronized public WsContext detachStaleUserSocket(String name) {
+        if (name == null) {
+            return null;
+        }
+        for (Entry<WsContext, String> entry : userToUsername.entrySet()) {
+            if (name.equals(entry.getValue())) {
+                WsContext stale = entry.getKey();
+                userToUsername.remove(stale);
+                return stale;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Adds a remote player (or reconnects a disconnected one) without an explicit token.
+     */
+    synchronized public void addUser(WsContext context, String name) {
+        addUser(context, name, null);
+    }
+
+    /**
+     * Adds or reconnects a remote player websocket connection and returns their session token.
+     */
+    synchronized public String addUser(WsContext context, String name, String token) {
+        if (context == null) {
+            throw new IllegalArgumentException("Websocket context cannot be null.");
+        }
+        if (userToUsername.containsKey(context)) {
+            throw new IllegalArgumentException("Duplicate websockets cannot be added to a lobby.");
+        }
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Username cannot be empty.");
+        }
+        if (isLocalPlayer(name)) {
+            throw new IllegalArgumentException("A local table player already uses the name '" + name + "'.");
+        }
+
+        if (canReconnectRemoteUser(name, token)) {
+            userToUsername.put(context, name);
+            disconnectedPlayers.remove(name);
+            if (!activeUsernames.contains(name)) {
+                activeUsernames.add(name);
+            }
+            if (!usernameToIcon.containsKey(name)) {
+                usernameToIcon.put(name, DEFAULT_ICON);
+                if (usernameToPreferredIcon.containsKey(name)) {
+                    trySetUserIcon(usernameToPreferredIcon.get(name), context);
+                }
+            }
+            String sessionToken = playerSessionTokens.computeIfAbsent(name, k -> generateRandomHexToken(12));
+            resetTimeout();
+            return sessionToken;
+        }
+
+        if (isInGame()) {
+            throw new IllegalArgumentException("Cannot add a new player to a lobby currently in a game.");
+        }
+        if (hasUserWithName(name)) {
+            throw new IllegalArgumentException("Cannot add duplicate names.");
+        }
+        if (isFull()) {
+            throw new IllegalArgumentException("Cannot add the player because the lobby is full.");
+        }
+
+        userToUsername.put(context, name);
+        activeUsernames.add(name);
+        disconnectedPlayers.remove(name);
+        usernameToIcon.put(name, DEFAULT_ICON);
+        if (usernameToPreferredIcon.containsKey(name)) {
+            trySetUserIcon(usernameToPreferredIcon.get(name), context);
+        }
+        String sessionToken = generateRandomHexToken(12);
+        playerSessionTokens.put(name, sessionToken);
+        resetTimeout();
+        return sessionToken;
+    }
+
+    /**
+     * Handles a remote player disconnecting.
+     *
+     * <p>Unlike the legacy 3-second kick timer, this preserves the player's seat in
+     * {@code activeUsernames} and their portrait in {@code usernameToIcon} for the full
+     * 15-minute lobby TTL, marking them in {@code disconnectedPlayers} so they can
+     * seamlessly reconnect after closing their browser or switching apps.
+     */
+    synchronized public void removeUser(WsContext context) {
+        if (!hasUser(context)) {
+            throw new IllegalArgumentException("Cannot remove a websocket that is not in the Lobby.");
+        }
+        String username = userToUsername.remove(context);
+        if (username != null && !userToUsername.containsValue(username) && !isLocalPlayer(username)) {
+            disconnectedPlayers.add(username);
+        }
+    }
+
+    /**
+     * Removes any player (local or remote, connected or disconnected) from the lobby
+     * before a game starts.
+     *
+     * @return the kicked player's open websocket if they were connected remotely, else {@code null}.
+     */
+    synchronized public WsContext kickPlayer(String name) {
+        if (isInGame()) {
+            throw new IllegalStateException("No se puede expulsar jugadores durante una partida.");
+        }
+        if (name == null || !activeUsernames.contains(name)) {
+            return null;
+        }
+        activeUsernames.remove(name);
+        localPlayers.remove(name);
+        localPlayerPinHashes.remove(name);
+        localPlayerPinSalts.remove(name);
+        disconnectedPlayers.remove(name);
+        playerSessionTokens.remove(name);
+        usernameToIcon.remove(name);
+        unseenRolePlayers.remove(name);
+        failedPinAttempts.remove(name);
+        if (name.equals(activeUnlockedPlayer)) {
+            lockTable();
+        }
+        resetTimeout();
+        return detachStaleUserSocket(name);
+    }
+
+    // ==================== Local Tabletop Player & PIN Management ====================
+
+    /**
+     * Registers a local tabletop player protected by a 4-digit numeric PIN.
+     */
+    synchronized public void addLocalPlayer(String name, String pin, String iconId) {
+        if (isInGame()) {
+            throw new IllegalStateException("No se pueden agregar jugadores una vez iniciada la partida.");
+        }
+        if (isFull()) {
+            throw new IllegalStateException("La sala está llena (máximo " + SecretHitlerGame.MAX_PLAYERS + " jugadores).");
+        }
+        if (name == null) {
+            throw new IllegalArgumentException("El nombre del jugador es obligatorio.");
+        }
+        String trimmed = name.trim();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_NAME_LENGTH) {
+            throw new IllegalArgumentException(
+                    "El nombre debe tener entre 1 y " + MAX_NAME_LENGTH + " caracteres.");
+        }
+        if (hasUserWithName(trimmed)) {
+            throw new IllegalArgumentException("Ya existe un jugador llamado '" + trimmed + "' en la sala.");
+        }
+        if (pin == null || !pin.matches("^\\d{4}$")) {
+            throw new IllegalArgumentException("El PIN debe ser exactamente 4 dígitos numéricos.");
+        }
+
+        String salt = generateRandomHexToken(16);
+        String hash = hashPin(salt, pin);
+
+        String assignedIcon = (iconId != null && isValidPortrait(iconId) && !isIconUsedByOther(iconId, trimmed))
+                ? iconId
+                : findFirstFreePortrait();
+
+        localPlayers.add(trimmed);
+        activeUsernames.add(trimmed);
+        localPlayerPinSalts.put(trimmed, salt);
+        localPlayerPinHashes.put(trimmed, hash);
+        usernameToIcon.put(trimmed, assignedIcon);
+        usernameToPreferredIcon.put(trimmed, assignedIcon);
+        resetTimeout();
+    }
+
+    /**
+     * Removes a local tabletop player before the match starts.
+     *
+     * @return {@code true} if the player was found and removed.
+     */
+    synchronized public boolean removeLocalPlayer(String name) {
+        if (isInGame()) {
+            throw new IllegalStateException("No se pueden quitar jugadores durante la partida.");
+        }
+        if (name == null || !localPlayers.contains(name)) {
+            return false;
+        }
+        localPlayers.remove(name);
+        activeUsernames.remove(name);
+        usernameToIcon.remove(name);
+        localPlayerPinHashes.remove(name);
+        localPlayerPinSalts.remove(name);
+        unseenRolePlayers.remove(name);
+        failedPinAttempts.remove(name);
+        if (name.equals(activeUnlockedPlayer)) {
+            lockTable();
+        }
+        resetTimeout();
+        return true;
+    }
+
+    /**
+     * Updates the portrait icon for a local player if valid and unused across all players.
+     */
+    synchronized public boolean trySetLocalPlayerIcon(String name, String iconId) {
+        if (name == null || !localPlayers.contains(name)) {
+            return false;
+        }
+        if (!isValidPortrait(iconId)) {
+            return false;
+        }
+        if (isIconUsedByOther(iconId, name)) {
+            return false;
+        }
+        usernameToIcon.put(name, iconId);
+        usernameToPreferredIcon.put(name, iconId);
+        resetTimeout();
+        return true;
+    }
+
+    /**
+     * Returns whether the given local player is currently PIN rate-limited (5 failures in 30s).
+     */
+    synchronized public boolean isPinRateLimited(String name) {
+        if (name == null) {
+            return false;
+        }
+        List<Long> attempts = prunePinAttempts(name, System.currentTimeMillis());
+        return attempts.size() >= PIN_MAX_ATTEMPTS;
+    }
+
+    /**
+     * Attempts to unlock the private tabletop view for a local player with their 4-digit PIN.
+     *
+     * @return a fresh unlock token valid for 120 seconds, or {@code null} if invalid or rate-limited.
+     */
+    synchronized public String unlockLocalPlayer(String name, String pin) {
+        if (name == null || pin == null || !localPlayers.contains(name)) {
+            return null;
+        }
+        long now = System.currentTimeMillis();
+        List<Long> attempts = prunePinAttempts(name, now);
+        if (attempts.size() >= PIN_MAX_ATTEMPTS) {
+            return null;
+        }
+
+        String salt = localPlayerPinSalts.get(name);
+        String expectedHash = localPlayerPinHashes.get(name);
+        if (salt == null || expectedHash == null) {
+            return null;
+        }
+
+        boolean matches = false;
+        if (pin.matches("^\\d{4}$")) {
+            String candidateHash = hashPin(salt, pin);
+            matches = MessageDigest.isEqual(
+                    expectedHash.getBytes(StandardCharsets.UTF_8),
+                    candidateHash.getBytes(StandardCharsets.UTF_8));
+        }
+
+        if (!matches) {
+            attempts.add(now);
+            failedPinAttempts.put(name, attempts);
+            return null;
+        }
+
+        failedPinAttempts.remove(name);
+        activeUnlockedPlayer = name;
+        activeUnlockToken = generateRandomHexToken(12);
+        activeUnlockExpiresAt = now + UNLOCK_TTL_MS;
+        resetTimeout();
+        return activeUnlockToken;
+    }
+
+    /**
+     * Verifies that {@code actor} currently holds the active, unexpired {@code unlockToken}.
+     */
+    synchronized public boolean validateUnlockToken(String actor, String token) {
+        if (actor == null || token == null
+                || activeUnlockedPlayer == null || activeUnlockToken == null) {
+            return false;
+        }
+        if (System.currentTimeMillis() >= activeUnlockExpiresAt) {
+            lockTable();
+            return false;
+        }
+        return actor.equals(activeUnlockedPlayer)
+                && MessageDigest.isEqual(
+                        activeUnlockToken.getBytes(StandardCharsets.UTF_8),
+                        token.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Immediately locks the tabletop private session, clearing the unlock token.
+     */
+    synchronized public void lockTable() {
+        activeUnlockedPlayer = null;
+        activeUnlockToken = null;
+        activeUnlockExpiresAt = 0L;
+    }
+
+    /**
+     * Marks a local player as having viewed and acknowledged their secret role for the current match.
+     */
+    synchronized public void ackRoleReveal(String name) {
+        if (name != null) {
+            unseenRolePlayers.remove(name);
+            resetTimeout();
+        }
+    }
+
+    /**
+     * Computes the map of pending private actions for local tabletop players in the current state.
+     *
+     * <p>Players who have not yet acknowledged their initial role always receive
+     * {@code "ROLE_REVEAL"} first. Once acknowledged, living local players receive their
+     * turn-specific action code (e.g. {@code "VOTE"}, {@code "NOMINATE"}, {@code "PRESIDENT_CARDS"}, etc.).
+     */
+    synchronized public Map<String, String> getPendingLocalActions() {
+        Map<String, String> pending = new LinkedHashMap<>();
+        if (game == null || game.hasGameFinished()) {
+            return pending;
+        }
+
+        GameState state = game.getState();
+        String president = game.getCurrentPresident();
+        String chancellor = game.getCurrentChancellor();
+
+        for (String playerName : localPlayers) {
+            if (!game.hasPlayer(playerName)) {
+                continue;
+            }
+            if (unseenRolePlayers.contains(playerName)) {
+                pending.put(playerName, "ROLE_REVEAL");
+                continue;
+            }
+            if (!game.getPlayer(playerName).isAlive()) {
+                continue;
+            }
+
+            switch (state) {
+                case CHANCELLOR_NOMINATION:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "NOMINATE");
+                    }
+                    break;
+                case CHANCELLOR_VOTING:
+                    if (!game.hasPlayerVoted(playerName)) {
+                        pending.put(playerName, "VOTE");
+                    }
+                    break;
+                case LEGISLATIVE_PRESIDENT:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "PRESIDENT_CARDS");
+                    }
+                    break;
+                case LEGISLATIVE_CHANCELLOR:
+                    if (playerName.equals(chancellor)) {
+                        pending.put(playerName, "CHANCELLOR_CARDS");
+                    }
+                    break;
+                case LEGISLATIVE_PRESIDENT_VETO:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "PRESIDENT_VETO");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_PEEK:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "PEEK");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_INVESTIGATE:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "INVESTIGATE");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_EXECUTION:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "EXECUTION");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_ELECTION:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "SPECIAL_ELECTION");
+                    }
+                    break;
+                case POST_LEGISLATIVE:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "END_TERM");
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        return pending;
+    }
+
+    private List<Long> prunePinAttempts(String name, long now) {
+        List<Long> existing = failedPinAttempts.get(name);
+        if (existing == null || existing.isEmpty()) {
+            return new ArrayList<>();
+        }
+        long cutoff = now - PIN_RATE_LIMIT_WINDOW_MS;
+        List<Long> kept = new ArrayList<>();
+        for (Long ts : existing) {
+            if (ts != null && ts >= cutoff) {
+                kept.add(ts);
+            }
+        }
+        if (kept.isEmpty()) {
+            failedPinAttempts.remove(name);
+        } else {
+            failedPinAttempts.put(name, kept);
+        }
+        return kept;
+    }
+
+    // ==================== Portraits / Icons ====================
+
+    public static boolean isValidPortrait(String iconId) {
+        if (iconId == null || !iconId.startsWith("p")) {
+            return false;
+        }
+        try {
+            int num = Integer.parseInt(iconId.substring(1));
+            return num >= 1 && num <= MAX_PORTRAIT_ID && iconId.equals("p" + num);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private boolean isIconUsedByOther(String iconId, String exceptName) {
+        if (iconId == null || DEFAULT_ICON.equals(iconId)) {
+            return false;
+        }
+        for (Entry<String, String> entry : usernameToIcon.entrySet()) {
+            String owner = entry.getKey();
+            if (!owner.equals(exceptName) && iconId.equals(entry.getValue())) {
+                // Only count icons owned by active human players or active CPUs.
+                if (activeUsernames.contains(owner) || isCpuName(owner)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isCpuName(String name) {
+        for (CpuPlayer cpu : cpuPlayers) {
+            if (cpu.myName.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String findFirstFreePortrait() {
+        for (int i = 1; i <= MAX_PORTRAIT_ID; i++) {
+            String candidate = "p" + i;
+            if (!isIconUsedByOther(candidate, null)) {
+                return candidate;
+            }
+        }
+        return "p1";
+    }
+
+    /**
+     * Attempts to set a remote player's icon to the given iconID if unused across all players.
+     */
+    synchronized public void trySetUserIcon(String iconID, WsContext user) {
+        if (!hasUser(user)) {
+            throw new IllegalArgumentException("User is not in this lobby.");
+        }
+        if (iconID == null) {
+            return;
+        }
+        String username = userToUsername.get(user);
+        if (!DEFAULT_ICON.equals(iconID)) {
+            if (!isValidPortrait(iconID) || isIconUsedByOther(iconID, username)) {
+                return;
+            }
+        }
+        usernameToIcon.put(username, iconID);
+        usernameToPreferredIcon.put(username, iconID);
+    }
+
+    // ==================== Broadcasts & CPU Loop ====================
+
+    /**
+     * Sends updated state to every connected remote user and to the Center-of-Table
+     * connection (with a strictly sanitized public view), cleans up finished games,
+     * and advances CPU players when appropriate.
      */
     synchronized public void updateAllUsers() {
-        for (Entry<WsContext, String> entry : userToUsername.entrySet()) {
+        // 1. Broadcast to remote players
+        for (Entry<WsContext, String> entry : new ArrayList<>(userToUsername.entrySet())) {
             updateUser(entry.getKey(), entry.getValue());
         }
 
-        // Check if the game ended.
+        // 2. Broadcast sanitized public state to Center-of-Table device
+        updateTable();
+
+        // 3. Check if the game finished (after final victory broadcast with roles revealed)
         if (game != null && game.hasGameFinished()) {
-            game = null;
-            cpuPlayers.clear();
+            cleanupAfterGameFinished();
+            notifyStateChanged();
+            return;
         }
 
-        // Update all the CpuPlayers so they can act
+        // 4. Advance CPU players (wait for initial local role reveals to complete first)
+        boolean didCpuAct = false;
         boolean didCpuUpdateState = false;
-        if (isInGame()) {
-            // Update all CPUs before allowing them to start acting
+        if (isInGame() && unseenRolePlayers.isEmpty()) {
             for (CpuPlayer cpu : cpuPlayers) {
                 cpu.update(game);
             }
             for (CpuPlayer cpu : cpuPlayers) {
                 if (game.getState() == GameState.CHANCELLOR_VOTING) {
-                    // We're in a voting step, so it doesn't matter if the CPU is
-                    // acting unless the gamestate changes.
                     boolean stateUpdated = cpu.act(game);
-                    // Did acting cause voting to end?
-                    if (stateUpdated && game.getState() != GameState.CHANCELLOR_VOTING) {
-                        didCpuUpdateState = true;
-                        break;
+                    if (stateUpdated) {
+                        didCpuAct = true;
+                        if (game.getState() != GameState.CHANCELLOR_VOTING) {
+                            didCpuUpdateState = true;
+                            break;
+                        }
                     }
                 } else {
                     if (cpu.act(game)) {
+                        didCpuAct = true;
                         didCpuUpdateState = true;
                         break;
                     }
@@ -345,18 +959,20 @@ public class Lobby implements Serializable {
             }
         }
 
+        if (didCpuAct) {
+            notifyStateChanged();
+        }
+
         if (didCpuUpdateState) {
-            int delay_in_ms = (int) (CPU_ACTION_DELAY_IN_SEC * 1000);
+            int delayInMs = (int) (CPU_ACTION_DELAY_IN_SEC * 1000);
             int timerSchedulingAttempts = 0;
-            // Make multiple attempts to schedule the timer.
             while (timerSchedulingAttempts < MAX_TIMER_SCHEDULING_ATTEMPTS) {
                 try {
-                    cpuTickTimer.schedule(new updateUsersTask(), delay_in_ms);
+                    cpuTickTimer.schedule(new UpdateUsersTask(), delayInMs);
                     break;
                 } catch (IllegalStateException e) {
-                    // Timer hit an error state and must be reset.
                     cpuTickTimer.cancel();
-                    cpuTickTimer = new Timer();
+                    cpuTickTimer = new Timer("lobby-cpu-tick", true);
                     timerSchedulingAttempts++;
                 }
             }
@@ -366,183 +982,200 @@ public class Lobby implements Serializable {
         }
     }
 
-    /**
-     * Small helper class for removing users from the active users queue.
-     */
-    class updateUsersTask extends TimerTask {
+    private void cleanupAfterGameFinished() {
+        for (CpuPlayer cpu : cpuPlayers) {
+            usernameToIcon.remove(cpu.myName);
+        }
+        game = null;
+        cpuPlayers.clear();
+        usersInGame.clear();
+        unseenRolePlayers.clear();
+        lockTable();
+    }
+
+    private class UpdateUsersTask extends TimerTask {
+        @Override
         public void run() {
             updateAllUsers();
+            notifyStateChanged();
         }
     }
 
     /**
-     * Sends a message to the specified user with the current game state.
-     * 
-     * @param ctx the WsContext websocket context.
-     * @effects a message containing a JSONObject representing the state of the
-     *          SecretHitlerGame is sent
-     *          to the specified WsContext. ({@code GameToJSONConverter.convert()})
+     * Sends the current lobby or game state to a specific remote user.
      */
     synchronized public void updateUser(WsContext ctx, String userName) {
+        if (ctx == null || userName == null) {
+            return;
+        }
+        JSONObject message;
+        if (isInGame() && game.hasPlayer(userName)) {
+            message = GameToJSONConverter.convert(game, userName, dictatorName);
+            message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_GAME_STATE);
+            message.put("isTableView", false);
+            if (dictatorName != null) {
+                message.put("dictatorName", dictatorName);
+            }
+        } else {
+            message = new JSONObject();
+            message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_LOBBY);
+            message.put("usernames", new JSONArray(activeUsernames));
+            message.put("isTableView", false);
+        }
+
+        message.put("icon", new JSONObject(usernameToIcon));
+        message.put("localPlayers", new JSONArray(localPlayers));
+        message.put("disconnectedPlayers", new JSONArray(getDisconnectedPlayers()));
+        message.put("expiresAt", timeout);
+        String sessionToken = playerSessionTokens.get(userName);
+        if (sessionToken != null) {
+            message.put("sessionToken", sessionToken);
+        }
+
+        safeSend(ctx, message.toString());
+    }
+
+    /**
+     * Sends the sanitized public lobby or game state to the Center-of-Table connection.
+     */
+    synchronized public void updateTable() {
+        if (tableConnection == null) {
+            return;
+        }
         JSONObject message;
         if (isInGame()) {
-            message = GameToJSONConverter.convert(game, userName); // sends the game state
+            message = GameToJSONConverter.convertPublicTable(this);
             message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_GAME_STATE);
         } else {
             message = new JSONObject();
             message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_LOBBY);
-            message.put("usernames", activeUsernames.toArray());
+            message.put("usernames", new JSONArray(activeUsernames));
+            message.put("icon", new JSONObject(usernameToIcon));
+            message.put("isTableView", true);
+            message.put("localPlayers", new JSONArray(localPlayers));
+            message.put("disconnectedPlayers", new JSONArray(getDisconnectedPlayers()));
+            message.put("expiresAt", timeout);
         }
-        // Add user icons to the update message
-        JSONObject icons = new JSONObject(usernameToIcon);
-        message.put("icon", icons);
-
-        ctx.send(message.toString());
+        safeSend(tableConnection, message.toString());
     }
 
-    /**
-     * Called when an object is deserialized (see Serializable in Java docs).
-     * Initializes the userToUsername and activeUsernames, as they are transient
-     * objects and not saved during
-     * serialization of Lobby.
-     * 
-     * @param in the Object Input Stream that is reading in the object.
-     * @throws IOException
-     * @throws ClassNotFoundException
-     */
-    private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
-        in.defaultReadObject();
-        userToUsername = new ConcurrentHashMap<>();
-        activeUsernames = new ConcurrentLinkedQueue<>();
-        userTimeoutTimer = new Timer();
-        cpuTickTimer = new Timer();
-    }
-
-    /**
-     * Attempts to set the player's icon to the given iconID and returns whether it
-     * was set.
-     * 
-     * @param iconID the ID of the new icon to give the player.
-     * @param user   the user to change the icon of.
-     * @effects If no other user has the given {@code iconID}, sets the icon of the
-     *          {@code user}
-     *          to {@code iconID}. (exception is for the default value.)
-     * @throws IllegalArgumentException if {@code user} is not in the game.
-     */
-    synchronized public void trySetUserIcon(String iconID, WsContext user) {
-        // Verify that the user exists.
-        if (!hasUser(user)) {
-            throw new IllegalArgumentException("User is not in this lobby.");
-        }
-
-        String username = userToUsername.get(user);
-        // Verify that no user has the same icon
-        if (!iconID.equals(DEFAULT_ICON)) { // all icons other than the default cannot be shared.
-            for (String name : userToUsername.values()) {
-                if (usernameToIcon.containsKey(name) && usernameToIcon.get(name).equals(iconID)) {
-                    return;
-                }
+    private void safeSend(WsContext ctx, String payload) {
+        try {
+            if (ctx != null && ctx.session != null && ctx.session.isOpen()) {
+                ctx.send(payload);
             }
+        } catch (Exception e) {
+            logger.debug("Skipping websocket send on closed/broken session: {}", e.getMessage());
         }
-
-        usernameToIcon.put(username, iconID);
-        usernameToPreferredIcon.put(username, iconID);
     }
 
-    // </editor-fold>
+    // ==================== Game Management ====================
 
-    ////// Game Management
-    // <editor-fold desc="Game Management">
-
-    /**
-     * Returns whether the Lobby is currently in a game.
-     * 
-     * @return true iff the Lobby has a currently active game.
-     */
     synchronized public boolean isInGame() {
         return game != null;
     }
 
     /**
-     * Starts a new SecretHitlerGame with the connected users as players.
-     * 
-     * @throws RuntimeException if there are an insufficient number of players to
-     *                          start a game, if there are too
-     *                          many in the lobby, or if the lobby is in a game
-     *                          ({@code isInGame() == true}). Also throws exception
-     *                          if
-     *                          not all players have selected an icon.
-     * @modifies this
-     * @effects creates and stores a new SecretHitlerGame.
-     *          The usernames of all active users are added to the game in a
-     *          randomized order.
+     * Starts a new SecretHitlerGame with all local and remote players in this lobby,
+     * filling up to 5 seats with Latin American bots if needed and picking a random dictator.
      */
     synchronized public void startNewGame() {
+        if (isInGame()) {
+            throw new IllegalStateException("Ya hay una partida en curso.");
+        }
+        if (activeUsernames.isEmpty()) {
+            throw new IllegalStateException("Se necesita al menos 1 jugador para iniciar la partida.");
+        }
         if (activeUsernames.size() > SecretHitlerGame.MAX_PLAYERS) {
-            throw new RuntimeException("Too many users to start a game.");
-        } else if (isInGame()) {
-            throw new RuntimeException("Cannot start a new game while a game is in progress.");
+            throw new IllegalStateException("Demasiados jugadores para iniciar la partida.");
         }
 
-        // Check that all players have (non-default) icons set.
+        // Ensure every human player has a valid non-default portrait.
         for (String username : activeUsernames) {
-            if (usernameToIcon.get(username).equals(DEFAULT_ICON)) {
-                throw new RuntimeException("Not all players have selected icons.");
+            String currentIcon = usernameToIcon.get(username);
+            if (currentIcon == null || DEFAULT_ICON.equals(currentIcon) || !isValidPortrait(currentIcon)) {
+                String assigned = findFirstFreePortrait();
+                usernameToIcon.put(username, assigned);
+                usernameToPreferredIcon.put(username, assigned);
             }
         }
 
         usersInGame.clear();
-        usersInGame.addAll(userToUsername.values());
+        usersInGame.addAll(activeUsernames);
 
-        // Generate CpuPlayers if the lobby size has not been met
-        String[] latinBotNames = {
-            "Bolívar", "Juárez", "San Martín", "Martí", "Hidalgo",
-            "Morelos", "Sucre", "O'Higgins", "Miranda", "Artigas"
-        };
+        // Fill remaining spots up to MIN_PLAYERS (5) with Latin American historical bots
         List<String> cpuNames = new ArrayList<>();
         cpuPlayers.clear();
         if (usersInGame.size() < SecretHitlerGame.MIN_PLAYERS) {
             int numCpuPlayersToGenerate = SecretHitlerGame.MIN_PLAYERS - usersInGame.size();
             int i = 0;
             while (numCpuPlayersToGenerate > 0) {
-                String botName = i < latinBotNames.length ? latinBotNames[i] : ("Bot " + (i + 1));
-                if (!userToUsername.containsValue(botName)) {
+                String botName = i < LATIN_BOT_NAMES.length ? LATIN_BOT_NAMES[i] : ("Bot " + (i + 1));
+                if (!usersInGame.contains(botName) && !cpuNames.contains(botName)) {
                     cpuNames.add(botName);
                     cpuPlayers.add(new CpuPlayer(botName));
+                    usernameToIcon.put(botName, findFirstFreePortrait());
                     numCpuPlayersToGenerate--;
                 }
                 i++;
             }
         }
 
-        // Initialize the new game
+        // Pick a random dictator character for this match
+        this.dictatorName = DICTATOR_NAMES[SECURE_RANDOM.nextInt(DICTATOR_NAMES.length)];
+
+        // Initialize the new game with shuffled player order
         List<String> playerNames = new ArrayList<>(activeUsernames);
         playerNames.addAll(cpuNames);
-        Collections.shuffle(playerNames);
+        Collections.shuffle(playerNames, SECURE_RANDOM);
 
         game = new SecretHitlerGame(playerNames);
 
-        // Initialize all of the CpuPlayers
         for (CpuPlayer cpu : cpuPlayers) {
             cpu.initialize(game);
         }
+
+        // Every local player must privately reveal & acknowledge their secret role
+        unseenRolePlayers.clear();
+        unseenRolePlayers.addAll(localPlayers);
+        lockTable();
+        resetTimeout();
     }
 
     /**
      * Returns the current game.
-     * 
-     * @throws RuntimeException if called when there is no active game
-     *                          ({@code !this.isInGame()}).
-     * @return the SecretHitlerGame for this lobby.
      */
     synchronized public SecretHitlerGame game() {
         if (game == null) {
-            throw new RuntimeException();
-        } else {
-            return game;
+            throw new IllegalStateException("No active game in this lobby.");
+        }
+        return game;
+    }
+
+    // ==================== Crypto Helpers ====================
+
+    private static String generateRandomHexToken(int numBytes) {
+        byte[] bytes = new byte[numBytes];
+        SECURE_RANDOM.nextBytes(bytes);
+        return bytesToHex(bytes);
+    }
+
+    private static String hashPin(String salt, String pin) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((salt + ":" + pin).getBytes(StandardCharsets.UTF_8));
+            return bytesToHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable.", e);
         }
     }
 
-    // </editor-fold>
-
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(Character.forDigit((b >>> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
 }

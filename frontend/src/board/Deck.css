@@ -1,38 +1,51 @@
 @import '../variables.css';
 
 #deck-container {
-    width: 14vmin;
+    width: clamp(76px, 14vmin, 118px);
     height: fit-content;
+    position: relative;
 }
 
 #deck-base {
-    width: 14vmin;
+    width: 100%;
     height: auto;
+    display: block;
+    border-radius: 10px;
+    filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
 }
 
 #deck-card-count {
-    font-size: 3.5vmin;
+    font-size: clamp(14px, 2.8vmin, 22px);
+    font-weight: 700;
+    line-height: 1;
+    margin: 0;
     position: absolute;
+    z-index: 2;
     color: var(--textColorWhite);
-    left: 30%;
-    top: 58%;
+    left: 20%;
+    top: 81%;
     text-align: center;
-    width: 40%;
+    width: 60%;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.72);
+    font-variant-numeric: tabular-nums;
 }
 
 #deck-policy {
     position: absolute;
     width: 69%;
     opacity: 1;
+    pointer-events: none;
 }
 
-#deck-policy.deck-final-show, #deck-policy.deck-transition-show {
+#deck-policy.deck-final-show,
+#deck-policy.deck-transition-show {
     transition: 0.4s top ease-in, 0.2s opacity;
     opacity: 1;
     left: 16%;
 }
 
-#deck-policy.deck-final-hide, #deck-policy.deck-transition-hide {
+#deck-policy.deck-final-hide,
+#deck-policy.deck-transition-hide {
     transition: 0.2s 0.3s opacity, 0.5s left ease-in;
     opacity: 0;
     left: -30%;

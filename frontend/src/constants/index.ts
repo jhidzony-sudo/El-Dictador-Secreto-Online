@@ -18,12 +18,16 @@ export const WEBSOCKET_HEADER =
 
 export const CHECK_LOGIN = "/check-login";
 export const NEW_LOBBY = "/new-lobby";
+export const LOBBY_STATUS = "/lobby-status";
 export const WEBSOCKET = "/game";
 export const SERVER_PING = "/ping";
 export const MAX_FAILED_CONNECTIONS = 5;
 export const LOBBY_CODE_LENGTH = 4;
 export const SERVER_TIMEOUT = 4000;
 export const PING_INTERVAL = 20000;
+
+export const STORAGE_SESSION_KEY = "dictador_session_v1";
+export const STORAGE_SEEN_GUIDE_KEY = "dictador_seen_guide";
 
 //////// Game Constants
 export const MIN_PLAYERS = 5;
@@ -39,6 +43,9 @@ export const PACKET_GAME_STATE = "game";
 export const PACKET_LOBBY = "lobby";
 export const PACKET_OK = "ok";
 export const PACKET_PONG = "pong";
+export const PACKET_PRIVATE_VIEW = "private-view";
+export const PACKET_PIN_ERROR = "pin-error";
+export const PACKET_ERROR = "error";
 
 // Commands
 //<editor-fold desc="Commands">

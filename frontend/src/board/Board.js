@@ -68,28 +68,34 @@ class Board extends Component {
     render() {
         return (
             <div id="board-container" style={{display:"flex", flexDirection:"column"}}>
-                <div id="board-group" style ={{margin:"4px 10px", position:"relative"}}>
-                    <img id="board"
-                         src={LiberalBoard}
-                         alt={"Se han promulgado " + this.props.numLiberalPolicies + " leyes democráticas."}
-                    />
-                    <img id="election-tracker"
-                         src={ElectionTracker}
-                         style={{position:"absolute",
-                                 top:"74%", left:"calc(34.2% + " + this.props.electionTracker+"*9.16%)",
-                                 width:"3.2%"}}
-                         alt={"Contador de elecciones en la posición " + this.props.electionTracker + " de 3."}
-                    />
-                    {this.placeRepeating(this.props.numLiberalPolicies, 5, PolicyLiberal, "policy", "18.2%", "13.54%")}
+                <div className="board-track-wrap">
+                    <div className="board-track-label">LEYES DEMOCRÁTICAS</div>
+                    <div id="board-group" style ={{margin:"4px 10px", position:"relative"}}>
+                        <img id="board"
+                             src={LiberalBoard}
+                             alt={"Se han promulgado " + this.props.numLiberalPolicies + " leyes democráticas."}
+                        />
+                        <img id="election-tracker"
+                             src={ElectionTracker}
+                             style={{position:"absolute",
+                                     top:"74%", left:"calc(34.2% + " + this.props.electionTracker+"*9.16%)",
+                                     width:"3.2%"}}
+                             alt={"Contador de elecciones en la posición " + this.props.electionTracker + " de 3."}
+                        />
+                        {this.placeRepeating(this.props.numLiberalPolicies, 5, PolicyLiberal, "policy", "18.2%", "13.54%")}
+                    </div>
                 </div>
 
-                <div id="board-group" style={{margin:"4px 10px", position:"relative"}}>
-                    <img
-                      id="board"
-                      src={this.getFascistBoard()}
-                      alt={"Se han promulgado " + this.props.numFascistPolicies + " leyes autoritarias."}
-                    />
-                    {this.placeRepeating(this.props.numFascistPolicies, 6, PolicyFascist, "policy", "11%", "13.6%")}
+                <div className="board-track-wrap">
+                    <div className="board-track-label">LEYES AUTORITARIAS</div>
+                    <div id="board-group" style={{margin:"4px 10px", position:"relative"}}>
+                        <img
+                          id="board"
+                          src={this.getFascistBoard()}
+                          alt={"Se han promulgado " + this.props.numFascistPolicies + " leyes autoritarias."}
+                        />
+                        {this.placeRepeating(this.props.numFascistPolicies, 6, PolicyFascist, "policy", "11%", "13.6%")}
+                    </div>
                 </div>
             </div>
         );

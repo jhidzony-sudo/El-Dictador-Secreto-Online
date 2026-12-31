@@ -46,9 +46,14 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
    */
   shouldChancellorRoleBeShown() {
     let game = this.props.gameState;
-    let userRole = game[PARAM_PLAYERS][this.props.user][PLAYER_IDENTITY];
+    let userData = game[PARAM_PLAYERS][this.props.user];
     let chancellor = game[PARAM_CHANCELLOR];
-    let chancellorRole = game[PARAM_PLAYERS][chancellor][PLAYER_IDENTITY];
+    let chancellorData = game[PARAM_PLAYERS][chancellor];
+    if (!userData || !chancellorData) {
+      return false;
+    }
+    let userRole = userData[PLAYER_IDENTITY];
+    let chancellorRole = chancellorData[PLAYER_IDENTITY];
     switch (userRole) {
       case Role.LIBERAL:
         return false;
@@ -91,11 +96,16 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
   }
 
   render() {
-    let dictatorName = getMatchDictator(this.props.gameState.playerOrder);
+    let dictatorName = getMatchDictator(
+      this.props.gameState.playerOrder,
+      this.props.gameState.dictatorName
+    );
     let chancellorName = this.props.gameState[PARAM_CHANCELLOR];
     let shouldShowChancellorRole = this.shouldChancellorRoleBeShown();
-    let chancellorRole =
-      this.props.gameState[PARAM_PLAYERS][chancellorName][PLAYER_IDENTITY];
+    let chancellorData = this.props.gameState[PARAM_PLAYERS][chancellorName];
+    let chancellorRole = chancellorData
+      ? chancellorData[PLAYER_IDENTITY]
+      : undefined;
     let presidentName = this.props.gameState[PARAM_PRESIDENT];
     return (
       <ButtonPrompt
@@ -110,7 +120,11 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                 role={chancellorRole}
                 dictatorName={dictatorName}
                 style={{ marginRight: "10px" }}
-                icon={this.props.gameState.icon[chancellorName]}
+                icon={
+                  (this.props.gameState.icon &&
+                    this.props.gameState.icon[chancellorName]) ||
+                  "p_default"
+                }
               />
 
               <p className="left-align">

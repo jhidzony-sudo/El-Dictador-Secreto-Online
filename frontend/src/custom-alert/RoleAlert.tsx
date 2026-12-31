@@ -12,7 +12,8 @@ import RoleFascist3 from "../assets/role-fascist-3.png";
 
 import "./RoleAlert.css";
 import { GameState, Role } from "../types";
-import { getMatchDictator } from "../utils";
+import { doesHitlerKnowFascists, getMatchDictator } from "../utils";
+import portraits, { defaultPortrait } from "../assets";
 
 const LiberalImages = [
   RoleLiberal1,
@@ -55,19 +56,11 @@ type RoleAlertProps = {
   role?: Role;
   name: string;
   gameState: GameState;
+  dictatorName?: string;
+  buttonText?: string;
   onClick: () => void;
 };
 
-/**
- * CustomAlert content that shows the player's current role and a quick guide on how to play
- * the game.
- * Parameters:
- *      - {@code role} [String]: The role of the player. Should be either LIBERAL, FASCIST, or HITLER.
- *      - {@code roleID} [int]: The integer roleID of the player. This is used to show unique role cards.
- *          The roleID can range from [1, 6] for LIBERALS, [1, 3] for FASCISTS, and [1] for HITLER. If out of bounds,
- *          the value is set to 1 (default).
- *      - {@code onClick} [()]: The callback function for when confirmation button ("ENTENDIDO") is pressed.
- */
 class RoleAlert extends Component<RoleAlertProps> {
   getRoleImageAndAlt(dictatorName: string): { image: string; alt: string } {
     let images: string[];
@@ -87,9 +80,8 @@ class RoleAlert extends Component<RoleAlertProps> {
           `Tu rol secreto es EL DICTADOR (${dictatorName}). La carta muestra un cocodrilo en traje militar mirando fijamente.`,
         ];
     }
-    const playerIndex = this.props.gameState.playerOrder.indexOf(
-      this.props.name
-    );
+    const rawIdx = this.props.gameState.playerOrder.indexOf(this.props.name);
+    const playerIndex = rawIdx >= 0 ? rawIdx : 0;
     const roleId = playerIndex % images.length;
 
     return {
@@ -98,8 +90,77 @@ class RoleAlert extends Component<RoleAlertProps> {
     };
   }
 
+  renderKnownAllies(dictatorName: string) {
+    const { role, name, gameState } = this.props;
+    if (role === Role.LIBERAL) {
+      return null;
+    }
+
+    const canSeeAllies =
+      role === Role.FASCIST ||
+      (role === Role.HITLER && doesHitlerKnowFascists(gameState));
+
+    if (!canSeeAllies) {
+      return (
+        <div className="guide-example-box" style={{ marginTop: "12px", textAlign: "left" }}>
+          <strong>Partida de {gameState.playerOrder.length} jugadores:</strong>{" "}
+          los otros autoritarios saben que tú eres {dictatorName}, pero tú no
+          sabes quiénes son ellos.
+        </div>
+      );
+    }
+
+    const allies = gameState.playerOrder.filter((p) => {
+      if (p === name) return false;
+      const pRole = gameState.players[p]?.id;
+      return pRole === Role.FASCIST || pRole === Role.HITLER;
+    });
+
+    if (allies.length === 0) {
+      return null;
+    }
+
+    return (
+      <div className="guide-example-box" style={{ marginTop: "12px", textAlign: "left" }}>
+        <div style={{ fontWeight: 700, marginBottom: "8px" }}>
+          Aliados conocidos en esta partida:
+        </div>
+        <div className="player-badge-row" style={{ flexWrap: "wrap", gap: "8px" }}>
+          {allies.map((ally) => {
+            const allyRole = gameState.players[ally]?.id;
+            const iconKey =
+              (gameState.icon && gameState.icon[ally]) || defaultPortrait;
+            const badgeLabel =
+              allyRole === Role.HITLER
+                ? `Dictador (${dictatorName})`
+                : "Autoritario";
+            return (
+              <div key={ally} className="player-chip">
+                <img
+                  src={portraits[iconKey] || portraits[defaultPortrait]}
+                  alt={ally}
+                  style={{
+                    width: "26px",
+                    height: "26px",
+                    borderRadius: "50%",
+                    objectFit: "cover",
+                  }}
+                />
+                <span>{ally}</span>
+                <span className="badge-host">{badgeLabel}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   render() {
-    const dictatorName = getMatchDictator(this.props.gameState.playerOrder);
+    const dictatorName = getMatchDictator(
+      this.props.gameState.playerOrder,
+      this.props.dictatorName || this.props.gameState.dictatorName
+    );
     let roleText = [
       "Ganas si eres elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
       "Pierdes si el tablero se llena de leyes democráticas o si eres ejecutado.",
@@ -132,9 +193,13 @@ class RoleAlert extends Component<RoleAlertProps> {
           <p className={"left-align"}>{roleText[0]}</p>
           <p className={"left-align"}>{roleText[1]}</p>
           <p className="highlight left-align">{roleText[2]}</p>
+
+          {this.renderKnownAllies(dictatorName)}
         </div>
 
-        <button onClick={this.props.onClick}>ENTENDIDO</button>
+        <button className="btn-primary" onClick={this.props.onClick}>
+          {this.props.buttonText || "ENTENDIDO"}
+        </button>
       </div>
     );
   }

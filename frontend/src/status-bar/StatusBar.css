@@ -1,14 +1,23 @@
 @import '../variables.css';
 
 #status-bar {
-    background-color: var(--alertFill);
-    min-height: 8vmin;
+    background: linear-gradient(180deg, rgba(23, 27, 36, 0.96) 0%, rgba(18, 21, 29, 0.98) 100%);
+    border-top: 1px solid var(--borderSubtle);
+    border-bottom: 1px solid var(--borderSubtle);
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 18px;
 }
 
 #status-bar-text {
     margin: 0;
-    padding: 2vmin 5px;
-    color: var(--textColorWhite);
+    padding: 0;
+    color: var(--textPrimary);
+    font-weight: 600;
+    font-size: clamp(0.88rem, 2vmin, 1.04rem);
+    letter-spacing: 0.015em;
     -webkit-animation: show 0.25s;
     animation: show 0.25s;
 }
@@ -20,21 +29,21 @@
 }
 
 @-webkit-keyframes show {
-    0% {opacity: 0;}
-    100% {opacity: 1;}
+    0% { opacity: 0; }
+    100% { opacity: 1; }
 }
 
 @keyframes show {
-    0% {opacity: 0;}
-    100% {opacity: 1;}
+    0% { opacity: 0; }
+    100% { opacity: 1; }
 }
 
 @-webkit-keyframes hide {
-    0% {opacity: 1;}
-    100% {opacity: 0;}
+    0% { opacity: 1; }
+    100% { opacity: 0; }
 }
 
 @keyframes hide {
-    0% {opacity: 1;}
-    100% {opacity: 0;}
+    0% { opacity: 1; }
+    100% { opacity: 0; }
 }

@@ -1,42 +1,54 @@
 @import '../variables.css';
 
 #alert {
-    position: absolute;
-    width: 100%;
-    height: 100%;
+    position: fixed;
+    inset: 0;
+    padding: 16px;
     align-items: center;
     justify-content: center;
     display: flex;
     visibility: hidden;
-    z-index: 75;
+    pointer-events: none;
+    z-index: 120;
+}
+
+#alert.appear-custom-alert {
+    pointer-events: auto;
 }
 
 #alert-background {
     position: fixed;
-    width: 100%;
-    height: 110%;
-    min-height: 100%;
-    top: 0;
-    left: 0;
+    inset: 0;
     margin: 0;
-    z-index: 50;
+    z-index: 121;
     box-sizing: border-box;
-    background-color: var(--alertFill);
-    opacity:var(--alertOverlayOpacity);
+    background-color: rgba(8, 10, 15, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    opacity: var(--alertOverlayOpacity);
 }
 
 #alert-box {
-    position: absolute;
-    z-index: 60;
+    position: relative;
+    z-index: 122;
     opacity: 1;
-    min-width: 80vmin;
-    max-width: 40vw;
-    min-height: 60vmin;
-    padding: 20px 30px;
-    background-color: var(--alertFill);
+    width: min(92vw, 540px);
+    max-width: 540px;
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 24px 26px;
+    background: linear-gradient(180deg, var(--bgElevated) 0%, var(--bgSurface) 100%);
+    border: 1px solid var(--borderSubtle);
+    border-top: 2px solid var(--borderAccent);
+    border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
     text-align: center;
-    top: 10vh;
-    margin-bottom: 10px;
+    color: var(--textPrimary);
+    -webkit-overflow-scrolling: touch;
+}
+
+#alert-box > div {
+    width: 100%;
 }
 
 .left-align {
@@ -45,12 +57,12 @@
 
 /* DEFAULT APPEAR */
 
-.appear-custom-alert{
+.appear-custom-alert {
     transition-timing-function: ease-in-out;
-    -webkit-animation: appear-custom-alert 0.5s;
-    animation: appear-custom-alert 0.5s;
+    -webkit-animation: appear-custom-alert 0.35s ease-out;
+    animation: appear-custom-alert 0.35s ease-out;
     visibility: visible;
-    transition: visibility 0.5s;
+    transition: visibility 0.35s;
     opacity: 1;
 }
 
@@ -63,34 +75,34 @@
 }
 
 @-webkit-keyframes appear-custom-alert {
-    0% {opacity: 0;}
-    40% {opacity: 0;}
-    100% {opacity: 1;}
+    0% { opacity: 0; }
+    30% { opacity: 0; }
+    100% { opacity: 1; }
 }
 
 @keyframes appear-custom-alert {
-    0% {opacity: 0;}
-    40% {opacity: 0;}
-    100% {opacity: 1;}
+    0% { opacity: 0; }
+    30% { opacity: 0; }
+    100% { opacity: 1; }
 }
 
 @-webkit-keyframes disappear-custom-alert {
-    0% {opacity: 1;}
-    50% {opacity: 0;}
-    100%{opacity: 0;}
+    0% { opacity: 1; }
+    50% { opacity: 0; }
+    100% { opacity: 0; }
 }
 
 @keyframes disappear-custom-alert {
-    0% {opacity: 1;}
-    50% {opacity: 0;}
-    100%{opacity: 0;}
+    0% { opacity: 1; }
+    50% { opacity: 0; }
+    100% { opacity: 0; }
 }
 
 /* BACKGROUND APPEAR/DISAPPEAR */
 
 #alert-background.appear-custom-alert {
-    -webkit-animation: appear-background 0.5s;
-    animation: appear-background 0.5s;
+    -webkit-animation: appear-background 0.35s ease-out;
+    animation: appear-background 0.35s ease-out;
 }
 
 #alert-background.disappear-custom-alert {
@@ -99,23 +111,34 @@
 }
 
 @-webkit-keyframes appear-background {
-    0% {opacity: 0; visibility: visible}
-    50% {opacity: var(--alertOverlayOpacity);}
+    0% { opacity: 0; visibility: visible; }
+    100% { opacity: var(--alertOverlayOpacity); }
 }
 
 @keyframes appear-background {
-    0% {opacity: 0; visibility: visible}
-    50% {opacity: var(--alertOverlayOpacity);}
+    0% { opacity: 0; visibility: visible; }
+    100% { opacity: var(--alertOverlayOpacity); }
 }
 
 @-webkit-keyframes disappear-background {
-    0% {opacity: var(--alertOverlayOpacity); visibility: visible}
-    40% {opacity: var(--alertOverlayOpacity); visibility: visible}
-    100% {opacity: 0; visibility: hidden}
+    0% { opacity: var(--alertOverlayOpacity); visibility: visible; }
+    40% { opacity: var(--alertOverlayOpacity); visibility: visible; }
+    100% { opacity: 0; visibility: hidden; }
 }
 
 @keyframes disappear-background {
-    0% {opacity: var(--alertOverlayOpacity); visibility: visible}
-    40% {opacity: var(--alertOverlayOpacity); visibility: visible}
-    100% {opacity: 0; visibility: hidden}
+    0% { opacity: var(--alertOverlayOpacity); visibility: visible; }
+    40% { opacity: var(--alertOverlayOpacity); visibility: visible; }
+    100% { opacity: 0; visibility: hidden; }
+}
+
+@media (max-width: 640px) {
+    #alert {
+        padding: 12px;
+    }
+
+    #alert-box {
+        padding: 18px 16px;
+        border-radius: 16px;
+    }
 }

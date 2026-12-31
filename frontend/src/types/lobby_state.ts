@@ -55,4 +55,53 @@ export type GameState = {
   usernames?: string[];
   /** Maps from usernames to icon keys */
   icon: Record<string, string>;
+
+  /** Server-selected dictator name for the match */
+  dictatorName?: string;
+  /** True when this state packet is a sanitized public tabletop view */
+  isTableView?: boolean;
+  /** Ordered list of local table players */
+  localPlayers?: string[];
+  /** Local players who still need to privately view their secret role */
+  unseenRolePlayers?: string[];
+  /** Map of local player name -> pending private action key */
+  pendingLocalActions?: Record<string, string>;
+  /** Remote players currently offline during the 15-minute grace period */
+  disconnectedPlayers?: string[];
+  /** Epoch ms when the lobby expires */
+  expiresAt?: number;
+  /** Reconnect token issued to remote players */
+  sessionToken?: string;
+};
+
+export type PrivateViewPacket = {
+  type: "private-view";
+  target: string;
+  unlockToken: string;
+  role: Role;
+  dictatorName?: string;
+  needsRoleReveal: boolean;
+  pendingAction: string;
+  canVeto: boolean;
+  gameState: GameState;
+};
+
+export type StoredSession = {
+  lobby: string;
+  mode: "table" | "remote";
+  tableToken?: string;
+  name?: string;
+  sessionToken?: string;
+  expiresAt: number;
+};
+
+export type LobbyStatusResponse = {
+  exists: boolean;
+  inGame: boolean;
+  canResume: boolean;
+  mode?: string;
+  lobby?: string;
+  playerCount?: number;
+  expiresAt?: number;
+  remainingMs?: number;
 };

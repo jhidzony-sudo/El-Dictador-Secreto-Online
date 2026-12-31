@@ -1,42 +1,85 @@
 :root {
-    --headerFill:#e05b2b;
-    --headerTextColor: #ffffff;
-    --headerFont: Germania One, cursive;
-    --backgroundLight: #4d4945;
-    --backgroundDark: #372e25;
-    --textFont: Montserrat, sans-serif;
-    --textColorOnWhite: #69645e;
-    --textColorOnDark: #bbbbbb;
-    --textColorHighlight: var(--headerFill);
-    --textColorLiberal: #5a9ba6;
-    --textColorWhite: #ffffff;
-    --textShadowed: #141414;
-    --buttonFill: var(--headerFill);
-    --buttonShadowFill: #b4431a;
-    --buttonHoverFill: #e67a53;
-    --buttonDisabledFill: #928079;
-    --buttonDisabledShadowFill: #766058;
+    /* Modern Art-Deco Political Thriller Surface & Border Tokens */
+    --bgCanvas: #0f1218;
+    --bgSurface: #171b24;
+    --bgElevated: #1f2533;
+    --bgBoardBand: #12151d;
+    --bgOverlay: rgba(8, 10, 15, 0.82);
+    --bgCurtain: #0b0d12;
 
-    --buttonAltFill: var(--textColorLiberal);
-    --buttonAltHoverFill: #7abcca;
-    --buttonAltShadowFill: #386F8B;
+    --borderSubtle: rgba(255, 255, 255, 0.09);
+    --borderStrong: rgba(255, 255, 255, 0.16);
+    --borderAccent: rgba(230, 180, 80, 0.38);
 
-    --alertFill: #141414;
-    --alertOverlayOpacity: 0.8;
+    /* Crisp Accents */
+    --accentPrimary: #e05b2b;
+    --accentPrimaryHover: #f06d3c;
+    --accentPrimaryDark: #b5421b;
+    --accentGold: #e6b450;
+    --accentGoldSoft: rgba(230, 180, 80, 0.16);
+    --accentLiberal: #38bdf8;
+    --accentLiberalDark: #0284c7;
+    --accentLiberalSoft: rgba(56, 189, 248, 0.14);
+    --accentFascist: #ef4444;
+    --accentFascistDark: #b91c1c;
+    --accentFascistSoft: rgba(239, 68, 68, 0.14);
+    --accentSuccess: #22c55e;
+
+    /* Typography */
+    --headerFont: 'Cinzel', Georgia, 'Times New Roman', serif;
+    --textFont: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --textPrimary: #f3f5f9;
+    --textSecondary: #b8c0d0;
+    --textMuted: #7e889d;
+
+    /* Shape & Depth */
+    --radiusSm: 8px;
+    --radiusMd: 12px;
+    --radiusLg: 18px;
+    --radiusPill: 999px;
+    --shadowCard: 0 14px 36px rgba(0, 0, 0, 0.42);
+    --shadowModal: 0 24px 64px rgba(0, 0, 0, 0.65);
+    --focusRing: 0 0 0 3px rgba(230, 180, 80, 0.42);
+
+    /* Backward-Compatible Legacy Variables Mapped to Modern Palette */
+    --headerFill: var(--accentPrimary);
+    --headerTextColor: var(--textPrimary);
+    --backgroundLight: var(--bgCanvas);
+    --backgroundDark: var(--bgBoardBand);
+    --textColorOnWhite: #171b24;
+    --textColorOnDark: var(--textSecondary);
+    --textColorHighlight: var(--accentPrimary);
+    --textColorLiberal: var(--accentLiberal);
+    --textColorWhite: var(--textPrimary);
+    --textShadowed: #0b0d12;
+
+    --buttonFill: var(--accentPrimary);
+    --buttonShadowFill: var(--accentPrimaryDark);
+    --buttonHoverFill: var(--accentPrimaryHover);
+    --buttonDisabledFill: rgba(255, 255, 255, 0.08);
+    --buttonDisabledShadowFill: rgba(255, 255, 255, 0.04);
+
+    --buttonAltFill: var(--accentLiberalDark);
+    --buttonAltHoverFill: var(--accentLiberal);
+    --buttonAltShadowFill: #0369a1;
+
+    --alertFill: var(--bgSurface);
+    --alertOverlayOpacity: 0.84;
 
     --playerBrightnessFilter: 40%;
-    --playerDisabledTextColor: #999999;
+    --playerDisabledTextColor: #e2e8f0;
 
-    --selectionHover: rgba(246, 181, 63, 1.00);
-    --selectionPressed: rgba(205, 135, 9, 1.00);
-    --selectionSelected: rgba(228, 105, 73, 1.00);
-    --selectionNone: rgba(246, 181, 63, 0.00);
+    --selectionHover: rgba(230, 180, 80, 0.88);
+    --selectionPressed: rgba(224, 91, 43, 0.92);
+    --selectionSelected: rgba(230, 180, 80, 1.00);
+    --selectionNone: rgba(230, 180, 80, 0.00);
 
+    /* Preserved Animation & Board Positioning Variables */
     --eventBarIn: 1s;
     --eventBarOut: 1s;
-    --eventBarOpacity: 0.9;
+    --eventBarOpacity: 0.94;
 
-    --statusBarColor: #141414;
+    --statusBarColor: var(--bgSurface);
 
     --etOffset: 17.6%;
     --etSpacing: 19.14%;

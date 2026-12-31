@@ -4,17 +4,27 @@
     text-align: left;
     display: flex;
     flex-direction: column;
+    gap: 16px;
+    width: min(94vw, 760px);
+    margin: 16px auto;
 }
 
 #lobby-player-area-container {
     text-align: left;
+    background: var(--bgSurface);
+    border: 1px solid var(--borderSubtle);
+    border-radius: var(--radiusLg);
+    padding: 18px;
 }
 
 #lobby-player-text-choose-container {
     text-align: left;
     display: flex;
     flex-direction: row;
-    width: 90vw;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
     max-width: 655px;
 }
 
@@ -24,20 +34,27 @@
 
 #lobby-player-count-text {
     align-self: center;
-    font-size: calc(12px + 2vmin);
+    font-size: clamp(1rem, 2.4vmin, 1.3rem);
+    color: var(--textPrimary);
+    font-weight: 600;
 }
 
 #lobby-player-container {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
 }
 
 #lobby-player-placeholder {
-    width: 20vmin;
+    width: clamp(78px, 18vmin, 132px);
     max-width: 16vh;
     height: auto;
     image-rendering: crisp-edges;
     display: block;
     margin: 5px;
     border-radius: 16%/10%;
+    opacity: 0.4;
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
@@ -45,14 +62,18 @@
 }
 
 #lobby-button-container {
-    display: inline-block;
-    flex-direction: column;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
     max-width: 700px;
+    margin: 0 auto;
 }
 
 #lobby-vip-text {
     margin-bottom: 0;
     text-align: center;
+    color: var(--accentGold);
 }
 
 #lobby-text-container {
@@ -63,11 +84,13 @@
 
 #lobby-warning-text {
     margin: 10px 0;
-    font-weight: 300;
+    font-weight: 500;
     text-align: center;
+    color: #fca5a5;
 }
 
 #lobby-about-text {
-    margin: 10px 10px;
-    font-weight: 300;
+    margin: 10px;
+    font-weight: 400;
+    color: var(--textSecondary);
 }

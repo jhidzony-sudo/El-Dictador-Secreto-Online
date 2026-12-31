@@ -1,19 +1,45 @@
 @import "../variables.css";
 
-#player-container {
+/* Scoped to VotingPrompt inside modals/private panels without leaking to the main board */
+#alert-box #player-container,
+.private-panel #player-container {
     float: left;
-    display: inline;
-    margin: 5px 10px 5px 5px;
+    display: inline-block;
+    margin: 4px 14px 10px 0;
+}
+
+#alert-box #player-display #player-container,
+.private-panel #player-display #player-container {
+    float: none;
+    display: block;
+    margin: 5px;
 }
 
 #voting-card-container {
     display: flex;
+    flex-wrap: wrap;
     width: 100%;
-    align-content: center;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin: 14px 0 8px;
+    clear: both;
 }
 
 #voting-card {
-    width: 30vmin;
-    border-radius: 8%/11%;
-    margin: 10px auto;
+    width: clamp(110px, 28vmin, 176px);
+    max-width: 44%;
+    height: auto;
+    border-radius: 12px;
+    margin: 0;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 480px) {
+    #alert-box #player-container,
+    .private-panel #player-container {
+        float: none;
+        display: inline-block;
+        margin: 0 auto 10px auto;
+    }
 }

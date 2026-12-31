@@ -9,14 +9,23 @@
     justify-content: center;
     text-align: center;
     visibility: hidden;
+    pointer-events: none;
     z-index: 48;
     transition: visibility var(--eventBarIn);
 }
 
 #bar-background {
     width: 100%;
-    min-height: 15vmin;
-    background-color: var(--alertFill);
+    min-height: clamp(72px, 14vmin, 120px);
+    background: linear-gradient(
+        90deg,
+        rgba(11, 13, 18, 0.94) 0%,
+        rgba(23, 27, 36, 0.98) 50%,
+        rgba(11, 13, 18, 0.94) 100%
+    );
+    border-top: 2px solid var(--accentGold);
+    border-bottom: 2px solid var(--accentGold);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
     z-index: 48;
     animation: ease-in-out;
 }
@@ -25,7 +34,16 @@
     position: absolute;
     z-index: 49;
     display: flex;
-    font-style: italic;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--headerFont);
+    font-style: normal;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accentGold);
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+    padding: 10px 20px;
     margin: 0 auto;
     animation: ease-out;
     opacity: 0;
@@ -72,24 +90,24 @@
 }
 
 @keyframes appear-text {
-    0%{opacity: 0; padding-top: 20px}
-    60%{opacity: 0; padding-top: 20px}
-    100% {opacity: 1; padding-top: 0}
+    0% { opacity: 0; padding-top: 20px; }
+    60% { opacity: 0; padding-top: 20px; }
+    100% { opacity: 1; padding-top: 0; }
 }
 
 @keyframes appear-bar {
-    0%{opacity: 0; width: 0}
-    60% {opacity: var(--eventBarOpacity); width: 100%}
+    0% { opacity: 0; width: 0; }
+    60% { opacity: var(--eventBarOpacity); width: 100%; }
 }
 
 @keyframes disappear-text {
-    0%  {opacity: 1; visibility: visible}
-    40% {opacity: 0; visibility: hidden}
-    60% {opacity: 0; visibility: hidden}
+    0% { opacity: 1; visibility: visible; }
+    40% { opacity: 0; visibility: hidden; }
+    60% { opacity: 0; visibility: hidden; }
 }
 
 @keyframes disappear-bar {
-    0%   {opacity: var(--eventBarOpacity); visibility: visible}
-    60%  {opacity: var(--eventBarOpacity); visibility: visible}
-    100% {opacity: 0; visibility: hidden}
+    0% { opacity: var(--eventBarOpacity); visibility: visible; }
+    60% { opacity: var(--eventBarOpacity); visibility: visible; }
+    100% { opacity: 0; visibility: hidden; }
 }

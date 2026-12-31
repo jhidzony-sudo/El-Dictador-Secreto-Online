@@ -160,7 +160,7 @@
     background-color: var(--backgroundLight); }
 .alice-carousel__dots-item:not(.__custom):not(:last-child) {
     margin-right: 20px; }
-.alice-carousel__dots-item:not(.__custom):hover, .alic  e-carousel__dots-item:not(.__custom).__active {
+.alice-carousel__dots-item:not(.__custom):hover, .alice-carousel__dots-item:not(.__custom).__active {
     background-color: var(--buttonFill); }
 
 .alice-carousel__slide-info {

@@ -1,4 +1,5 @@
-import { GameState, LobbyState } from "../types";
+import { GameState, LobbyState, StoredSession } from "../types";
+import { STORAGE_SESSION_KEY } from "../constants";
 
 export const isVictoryState = (lobbyState: LobbyState): boolean => {
   return (
@@ -28,10 +29,16 @@ export const DICTATOR_CHARACTERS = [
 ];
 
 /**
- * Returns a consistent dictator name for the current match based on playerOrder
- * so every player in the same lobby sees the same random dictator.
+ * Returns the server-selected dictator name when provided, or a consistent
+ * fallback based on playerOrder so all devices stay in sync.
  */
-export const getMatchDictator = (playerOrder?: string[]): string => {
+export const getMatchDictator = (
+  playerOrder?: string[],
+  dictatorName?: string
+): string => {
+  if (dictatorName && dictatorName.trim().length > 0) {
+    return dictatorName;
+  }
   if (!playerOrder || playerOrder.length === 0) {
     return "El Dictador";
   }
@@ -41,5 +48,66 @@ export const getMatchDictator = (playerOrder?: string[]): string => {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   return DICTATOR_CHARACTERS[hash % DICTATOR_CHARACTERS.length];
+};
+
+export const getPendingActionLabel = (action: string): string => {
+  switch (action) {
+    case "ROLE_REVEAL":
+      return "Ver rol secreto";
+    case "NOMINATE":
+      return "Nominar Canciller";
+    case "VOTE":
+      return "Votar";
+    case "PRESIDENT_CARDS":
+      return "Elegir ley (Presidente)";
+    case "CHANCELLOR_CARDS":
+      return "Promulgar ley (Canciller)";
+    case "PRESIDENT_VETO":
+      return "Responder veto";
+    case "PEEK":
+      return "Espiar 3 leyes";
+    case "INVESTIGATE":
+      return "Investigar lealtad";
+    case "EXECUTION":
+      return "Ejecutar jugador";
+    case "SPECIAL_ELECTION":
+      return "Elección especial";
+    case "END_TERM":
+      return "Terminar mandato";
+    default:
+      return "Consultar rol";
+  }
+};
+
+export const loadStoredSession = (): StoredSession | null => {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_SESSION_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (!parsed || !parsed.lobby || !parsed.mode) {
+      return null;
+    }
+    return parsed;
+  } catch (_e) {
+    return null;
+  }
+};
+
+export const saveStoredSession = (session: StoredSession): void => {
+  try {
+    window.localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(session));
+  } catch (_e) {
+    // Ignore storage quota / private-mode errors
+  }
+};
+
+export const clearStoredSession = (): void => {
+  try {
+    window.localStorage.removeItem(STORAGE_SESSION_KEY);
+  } catch (_e) {
+    // Ignore storage errors
+  }
 };
 

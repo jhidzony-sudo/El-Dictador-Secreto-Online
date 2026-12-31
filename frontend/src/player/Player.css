@@ -1,13 +1,15 @@
 @import '../variables.css';
 
 #player-container {
-    position:relative;
+    position: relative;
     margin: 5px;
     border-radius: 16%/10%;
+    overflow: hidden;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
-    user-select: none
+    user-select: none;
 }
 
 #player-container.darken {
@@ -15,7 +17,10 @@
 }
 
 #player-container.highlight {
-    background-color: var(--selectionHover);
+    background-color: transparent;
+    box-shadow:
+        0 0 0 3px var(--accentGold),
+        0 8px 24px rgba(230, 180, 80, 0.32);
 }
 
 #player-icon {
@@ -34,7 +39,7 @@
 }
 
 #player-image {
-    width: 20vmin;
+    width: clamp(78px, 18vmin, 132px);
     max-width: 16vh;
     height: auto;
     image-rendering: crisp-edges;
@@ -46,17 +51,18 @@
 }
 
 #player-name {
-    position:absolute;
-    color: var(--backgroundDark);
+    position: absolute;
+    color: #171b24;
     font-family: var(--textFont);
-    top: 64%;
-    left: 10%;
-    width: 80%;
-    height: 16%;
+    font-weight: 700;
+    top: 63.5%;
+    left: 8%;
+    width: 84%;
+    height: 13.5%;
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
-    user-select: none
+    user-select: none;
 }
 
 #player-name.darken {
@@ -64,14 +70,14 @@
 }
 
 #player-identity-icon {
-    position:absolute;
-    top: 75%;
+    position: absolute;
+    top: 76%;
     left: 8%;
-    width: 28%;
+    width: 24%;
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
-    user-select: none
+    user-select: none;
 }
 
 #player-busy-icon {
@@ -90,15 +96,23 @@
     transition: 0.5s visibility;
 }
 
+/* Fixed overflow bug: fits Demócrata, Autoritario, and long dictator names (e.g. Porfirio Díaz) cleanly */
 #player-identity-label {
-    position:absolute;
-    top: 69%;
-    left: 36%;
-    width: 50%;
-    height: 12%;
-    /*noinspection CssInvalidFunction*/
-    font-size: min(2.3vh, 3vmin);
-    color: var(--textColorHighlight);
+    position: absolute;
+    top: 79.5%;
+    left: 34%;
+    width: 60%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    line-height: 1.25;
+    font-size: clamp(9px, 1.5vmin, 13px);
+    font-weight: 700;
+    color: #b91c1c;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
@@ -107,31 +121,39 @@
 }
 
 #player-identity-label.liberal-text {
-    color: var(--textColorLiberal);
+    color: #0369a1;
 }
 
 #player-disabled-label {
-    position:absolute;
+    position: absolute;
     top: 0;
     left: 0;
+    margin: 0;
     font-family: var(--headerFont);
     color: var(--playerDisabledTextColor);
-    padding: 15% 0;
+    padding: 0 6%;
     height: 100%;
     width: 100%;
-    font-size: calc(4vmin - 0.3vw);
-    font-weight: normal;
-    vertical-align: middle;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(11px, 2.2vmin, 17px);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
-    user-select: none
+    user-select: none;
+}
+
+#player-disabled-label[hidden] {
+    display: none;
 }
 
 .darken {
     filter: brightness(var(--playerBrightnessFilter));
 }
-
 
 /* Icon Animations */
 .player-icon-default {
@@ -149,21 +171,21 @@
 }
 
 @-webkit-keyframes player-icon-show {
-    0% {top: 35%; opacity: 0; visibility: visible}
-    100% {top: 43%; opacity: 1}
+    0% { top: 35%; opacity: 0; visibility: visible; }
+    100% { top: 43%; opacity: 1; }
 }
 
 @keyframes player-icon-show {
-    0% {top: 35%; opacity: 0; visibility: visible}
-    100% {top: 43%; opacity: 1}
+    0% { top: 35%; opacity: 0; visibility: visible; }
+    100% { top: 43%; opacity: 1; }
 }
 
 @-webkit-keyframes player-icon-hide {
-    0% {top: 43%; opacity: 1; visibility: visible}
-    100% {top:43%; opacity: 0; visibility: hidden}
+    0% { top: 43%; opacity: 1; visibility: visible; }
+    100% { top: 43%; opacity: 0; visibility: hidden; }
 }
 
 @keyframes player-icon-hide {
-    0% {top: 43%; opacity: 1; visibility: visible}
-    100% {top:43%; opacity: 0; visibility: hidden}
+    0% { top: 43%; opacity: 1; visibility: visible; }
+    100% { top: 43%; opacity: 0; visibility: hidden; }
 }

@@ -100,15 +100,19 @@ class Deck extends Component {
     }
 
     render() {
+        const isDraw = this.props.deckType === "DRAW";
         return(
-            <div id={"deck-container"} style={{position:"relative"}}>
-                <p id={"deck-card-count"}>
-                    {this.numCards}
-                </p>
-                <img id={"deck-base"}
-                     src={(this.props.deckType === "DRAW" ? DrawDeck : DiscardDeck)}
-                     alt={"Mazo de " + (this.props.deckType === "DRAW" ? "robo" : "descarte") + " (" + this.props.cardCount + " leyes)"}/>
-                {this.getCards()}
+            <div className="deck-wrap">
+                <div id={"deck-container"} style={{position:"relative"}}>
+                    <p id={"deck-card-count"}>
+                        {this.numCards}
+                    </p>
+                    <img id={"deck-base"}
+                         src={(isDraw ? DrawDeck : DiscardDeck)}
+                         alt={"Mazo de " + (isDraw ? "robo" : "descarte") + " (" + this.props.cardCount + " leyes)"}/>
+                    {this.getCards()}
+                </div>
+                <span className="deck-label">{isDraw ? "MAZO DE ROBO" : "DESCARTE"}</span>
             </div>
         );
     }

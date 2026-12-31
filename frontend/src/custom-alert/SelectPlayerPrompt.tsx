@@ -94,7 +94,10 @@ export const SelectNominationPrompt = (
   sendWSCommand: SendWSCommand
 ): ReactElement => {
   const shouldFascistVictoryWarningBeShown = gameState.fascistPolicies >= 3;
-  const dictatorName = getMatchDictator(gameState.playerOrder);
+  const dictatorName = getMatchDictator(
+    gameState.playerOrder,
+    gameState.dictatorName
+  );
 
   return (
     <SelectPlayerPrompt
@@ -138,7 +141,10 @@ export const SelectInvestigationPrompt = (
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
-  const dictatorName = getMatchDictator(gameState.playerOrder);
+  const dictatorName = getMatchDictator(
+    gameState.playerOrder,
+    gameState.dictatorName
+  );
   return (
     <SelectPlayerPrompt
       user={user}
@@ -194,7 +200,10 @@ export const SelectExecutionPrompt = (
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
-  const dictatorName = getMatchDictator(gameState.playerOrder);
+  const dictatorName = getMatchDictator(
+    gameState.playerOrder,
+    gameState.dictatorName
+  );
   return (
     <SelectPlayerPrompt
       user={user}

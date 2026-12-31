@@ -4,29 +4,37 @@
     background-color: var(--selectionNone);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-}
-
-.selectable.selected {
-    background-color: var(--selectionPressed);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
 .selectable:hover {
-    background-color: var(--selectionHover);
+    transform: translateY(-2px);
+    box-shadow: 0 0 0 3px var(--accentGold), 0 10px 24px rgba(230, 180, 80, 0.28);
+}
+
+.selectable.selected {
+    transform: translateY(-2px);
+    box-shadow:
+        0 0 0 3px var(--accentPrimary),
+        0 0 0 6px rgba(224, 91, 43, 0.26),
+        0 12px 26px rgba(224, 91, 43, 0.34);
 }
 
 .selectable:active {
-    background-color: var(--selectionPressed);
+    transform: scale(0.985);
 }
 
-/* Handle disabled selectable objects-- disable highlighting. */
+/* Handle disabled selectable objects -- disable highlighting. */
 .selectable.disabled {
     background-color: var(--selectionNone);
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 
-.selectable.disabled:hover {
-    background-color: var(--selectionNone);
-}
-
+.selectable.disabled:hover,
 .selectable.disabled:active {
     background-color: var(--selectionNone);
+    transform: none;
+    box-shadow: none;
 }

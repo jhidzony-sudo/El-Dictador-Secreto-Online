@@ -1,11 +1,22 @@
 @import '../variables.css';
 
 #role {
-    width: 25vmin;
+    width: clamp(112px, 24vmin, 175px);
     height: auto;
-    display: inline;
-    float:left;
+    display: inline-block;
+    float: left;
     align-self: center;
-    margin: 10px 2vmin 10px 10px;
+    margin: 4px 18px 12px 0;
+    border-radius: 12px;
+    border: 1px solid var(--borderAccent);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 
+@media (max-width: 480px) {
+    #role {
+        float: none;
+        display: block;
+        margin: 8px auto 14px auto;
+        width: 148px;
+    }
+}
