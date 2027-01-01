@@ -183,6 +183,7 @@ type AppState = {
 
   // Home form state
   selectedGameMode: GameMode;
+  createDeviceMode: "remote" | "table";
   joinName: string;
   joinLobby: string;
   joinError: string;
@@ -264,6 +265,7 @@ const defaultAppState: AppState = {
   isFirstVisitGuide: false,
 
   selectedGameMode: "CLASSIC",
+  createDeviceMode: "remote",
   joinName: "",
   joinLobby: "",
   joinError: "",
@@ -640,11 +642,13 @@ class App extends Component<{}, AppState> {
     this.setState({
       isTableMode: false,
       tableToken: "",
-      sessionToken: sessionToken || this.state.sessionToken,
+      sessionToken: sessionToken !== undefined ? sessionToken : this.state.sessionToken,
       name,
       lobby,
       usernames: [],
       joinError: "",
+      createLobbyError: "",
+      creatingLobby: false,
       resumingSession: false,
       resumeSession: null,
       resumeStatus: null,
@@ -1241,6 +1245,9 @@ class App extends Component<{}, AppState> {
     if (this.state.creatingLobby) {
       return false;
     }
+    if (this.state.createDeviceMode === "remote") {
+      return this.state.createLobbyName.trim().length > 0;
+    }
     if (!this.state.hostAlsoPlays) {
       return true;
     }
@@ -1303,8 +1310,12 @@ class App extends Component<{}, AppState> {
     const hostName = this.state.createLobbyName.trim();
     const hostPin = this.state.hostPin;
     const chosenMode = this.state.selectedGameMode;
+    const isPersonalDevice = this.state.createDeviceMode === "remote";
 
-    this.setState({ createLobbyError: "Creando mesa...", creatingLobby: true });
+    this.setState({
+      createLobbyError: isPersonalDevice ? "Creando sala..." : "Creando mesa...",
+      creatingLobby: true,
+    });
 
     this.tryCreateTableLobby(chosenMode)
       .then(async (response) => {
@@ -1322,28 +1333,39 @@ class App extends Component<{}, AppState> {
           throw new Error("Invalid new-lobby JSON response");
         }
 
+        Cookies.set(COOKIE_LOBBY, lobbyCode);
+        this.setState({ lobbyGameMode: serverMode, expiresAt });
+
+        if (isPersonalDevice) {
+          this.pendingHostLocalAdd = null;
+          Cookies.set(COOKIE_NAME, hostName, { expires: 7 });
+          this.openRemoteWebSocket(hostName, lobbyCode, "");
+          return;
+        }
+
         if (this.state.hostAlsoPlays && hostName && /^\d{4}$/.test(hostPin)) {
           Cookies.set(COOKIE_NAME, hostName, { expires: 7 });
           this.pendingHostLocalAdd = { name: hostName, pin: hostPin };
         } else {
           this.pendingHostLocalAdd = null;
         }
-        Cookies.set(COOKIE_LOBBY, lobbyCode);
 
-        this.setState({ lobbyGameMode: serverMode });
         this.openTableWebSocket(lobbyCode, tableToken, expiresAt);
       })
       .catch(() => {
         this.setState({
           creatingLobby: false,
-          createLobbyError:
-            "No se pudo crear la mesa en este momento. Inténtalo de nuevo.",
+          createLobbyError: isPersonalDevice
+            ? "No se pudo crear la sala en este momento. Inténtalo de nuevo."
+            : "No se pudo crear la mesa en este momento. Inténtalo de nuevo.",
         });
       });
   };
 
   renderLoginPage() {
-    const { homeTab, resumeSession, resumeStatus } = this.state;
+    const { homeTab, resumeSession, resumeStatus, createDeviceMode } =
+      this.state;
+    const isPersonalDevice = createDeviceMode === "remote";
     return (
       <div className="app-shell App">
         {this.renderTopBar()}
@@ -1370,7 +1392,7 @@ class App extends Component<{}, AppState> {
                 }
                 onClick={() => this.setState({ homeTab: "create" })}
               >
-                Crear Mesa (Centro de mesa)
+                Crear sala
               </button>
               <button
                 type="button"
@@ -1385,11 +1407,55 @@ class App extends Component<{}, AppState> {
 
             {homeTab === "create" ? (
               <div>
-                <p style={{ marginTop: 0, opacity: 0.85, fontSize: "0.92rem" }}>
-                  Coloca este dispositivo en el centro de la mesa. Cada jugador
-                  sin celular usa su <strong>PIN de 4 dígitos</strong>; quienes
-                  tengan celular escanean el QR.
-                </p>
+                <div className="form-group">
+                  <label>Tipo de dispositivo</label>
+                  <div
+                    className="mode-picker"
+                    role="radiogroup"
+                    aria-label="Tipo de dispositivo principal"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={isPersonalDevice}
+                      className={
+                        "mode-option" + (isPersonalDevice ? " active" : "")
+                      }
+                      onClick={() =>
+                        this.setState({
+                          createDeviceMode: "remote",
+                          createLobbyError: "",
+                        })
+                      }
+                    >
+                      <strong>Jugador individual</strong>
+                      <span>
+                        Tu celular personal: sin PIN, invita amigos por QR o
+                        código.
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!isPersonalDevice}
+                      className={
+                        "mode-option" + (!isPersonalDevice ? " active" : "")
+                      }
+                      onClick={() =>
+                        this.setState({
+                          createDeviceMode: "table",
+                          createLobbyError: "",
+                        })
+                      }
+                    >
+                      <strong>Tablero compartido</strong>
+                      <span>
+                        Centro de mesa: cada jugador sin celular usa PIN de 4
+                        dígitos.
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
                 <div className="form-group">
                   <label>Modo de partida</label>
@@ -1400,21 +1466,7 @@ class App extends Component<{}, AppState> {
                   )}
                 </div>
 
-                <label className="toggle-row">
-                  <input
-                    type="checkbox"
-                    checked={this.state.hostAlsoPlays}
-                    onChange={(e) =>
-                      this.setState({
-                        hostAlsoPlays: e.target.checked,
-                        createLobbyError: "",
-                      })
-                    }
-                  />
-                  <span>También juego en este dispositivo</span>
-                </label>
-
-                {this.state.hostAlsoPlays ? (
+                {isPersonalDevice ? (
                   <>
                     <div className="form-group">
                       <label htmlFor="host-name-input">
@@ -1436,59 +1488,116 @@ class App extends Component<{}, AppState> {
                             createLobbyError: "",
                           })
                         }
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            this.shouldCreateTableButtonBeEnabled()
+                          ) {
+                            this.onClickCreateTableLobby();
+                          }
+                        }}
                       />
                     </div>
-
-                    <div className="form-group">
-                      <label htmlFor="host-pin-input">
-                        Tu PIN secreto (4 dígitos numéricos)
-                      </label>
-                      <div className="pin-input-row">
-                        <input
-                          id="host-pin-input"
-                          type={this.state.showHostPin ? "text" : "password"}
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={4}
-                          autoComplete="new-password"
-                          placeholder="••••"
-                          value={this.state.hostPin}
-                          onChange={(e) =>
-                            this.setState({
-                              hostPin: e.target.value
-                                .replace(/\D/g, "")
-                                .slice(0, 4),
-                              createLobbyError: "",
-                            })
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === "Enter" &&
-                              this.shouldCreateTableButtonBeEnabled()
-                            ) {
-                              this.onClickCreateTableLobby();
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() =>
-                            this.setState((prev) => ({
-                              showHostPin: !prev.showHostPin,
-                            }))
-                          }
-                        >
-                          {this.state.showHostPin ? "Ocultar" : "Ver"}
-                        </button>
-                      </div>
-                    </div>
+                    <p style={{ opacity: 0.78, fontSize: "0.88rem" }}>
+                      Jugarás directamente desde este dispositivo como anfitrión,{" "}
+                      <strong>sin pedirte PIN</strong>. Al entrar podrás
+                      compartir el código o QR con tus amigos.
+                    </p>
                   </>
                 ) : (
-                  <p style={{ opacity: 0.78, fontSize: "0.9rem" }}>
-                    Modo tablero público puro: podrás agregar jugadores con PIN
-                    o escanear el QR desde los celulares al entrar a la sala.
-                  </p>
+                  <>
+                    <label className="toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={this.state.hostAlsoPlays}
+                        onChange={(e) =>
+                          this.setState({
+                            hostAlsoPlays: e.target.checked,
+                            createLobbyError: "",
+                          })
+                        }
+                      />
+                      <span>También juego en este dispositivo</span>
+                    </label>
+
+                    {this.state.hostAlsoPlays ? (
+                      <>
+                        <div className="form-group">
+                          <label htmlFor="host-name-input">
+                            Tu nombre ({12 - this.state.createLobbyName.length})
+                          </label>
+                          <input
+                            id="host-name-input"
+                            type="text"
+                            maxLength={12}
+                            autoComplete="off"
+                            placeholder="Ej. Carlos"
+                            value={this.state.createLobbyName}
+                            onChange={(e) =>
+                              this.setState({
+                                createLobbyName: e.target.value
+                                  .replace(/\s\s+/g, " ")
+                                  .replace(/^\s+/, "")
+                                  .slice(0, 12),
+                                createLobbyError: "",
+                              })
+                            }
+                          />
+                        </div>
+
+                        <div className="form-group">
+                          <label htmlFor="host-pin-input">
+                            Tu PIN secreto (4 dígitos numéricos)
+                          </label>
+                          <div className="pin-input-row">
+                            <input
+                              id="host-pin-input"
+                              type={this.state.showHostPin ? "text" : "password"}
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={4}
+                              autoComplete="new-password"
+                              placeholder="••••"
+                              value={this.state.hostPin}
+                              onChange={(e) =>
+                                this.setState({
+                                  hostPin: e.target.value
+                                    .replace(/\D/g, "")
+                                    .slice(0, 4),
+                                  createLobbyError: "",
+                                })
+                              }
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === "Enter" &&
+                                  this.shouldCreateTableButtonBeEnabled()
+                                ) {
+                                  this.onClickCreateTableLobby();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                this.setState((prev) => ({
+                                  showHostPin: !prev.showHostPin,
+                                }))
+                              }
+                            >
+                              {this.state.showHostPin ? "Ocultar" : "Ver"}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p style={{ opacity: 0.78, fontSize: "0.9rem" }}>
+                        Modo tablero público puro: podrás agregar jugadores con
+                        PIN o escanear el QR desde los celulares al entrar a la
+                        sala.
+                      </p>
+                    )}
+                  </>
                 )}
 
                 {this.state.createLobbyError && (
@@ -1502,7 +1611,13 @@ class App extends Component<{}, AppState> {
                   onClick={this.onClickCreateTableLobby}
                   disabled={!this.shouldCreateTableButtonBeEnabled()}
                 >
-                  {this.state.creatingLobby ? "CREANDO MESA..." : "CREAR MESA"}
+                  {this.state.creatingLobby
+                    ? isPersonalDevice
+                      ? "CREANDO SALA..."
+                      : "CREANDO MESA..."
+                    : isPersonalDevice
+                    ? "CREAR SALA"
+                    : "CREAR MESA"}
                 </button>
               </div>
             ) : (
@@ -1750,8 +1865,9 @@ class App extends Component<{}, AppState> {
               <div className="lobby-code-big">{lobby}</div>
               <QrCodeSvg value={inviteUrl} size={172} />
               <p style={{ margin: "10px 0 8px", fontSize: "0.88rem", opacity: 0.82 }}>
-                Escanea con tu celular o comparte el enlace para jugar en modo
-                mixto.
+                {isTableMode
+                  ? "Escanea con tu celular o comparte el enlace para jugar en modo mixto."
+                  : "Comparte el código, enlace o QR para invitar a tus amigos desde sus celulares."}
               </p>
               <div className="invite-link-row">
                 <input
@@ -1892,9 +2008,9 @@ class App extends Component<{}, AppState> {
                           </div>
                         </div>
 
-                        {isTableMode && (
+                        {(isTableMode || (isVIP && playerName !== name)) && (
                           <div style={{ display: "flex", gap: "6px" }}>
-                            {isLocal ? (
+                            {isTableMode && isLocal ? (
                               <>
                                 <button
                                   type="button"
