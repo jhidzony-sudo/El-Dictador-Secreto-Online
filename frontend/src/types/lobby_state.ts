@@ -21,6 +21,7 @@ export enum LobbyState {
   PP_BAN_CHANCELLOR = "PRESIDENTIAL_POWER_BAN_CHANCELLOR", // Epic: President blocks 1 player from being Chancellor next round
   PP_BLUE_AUDIT = "PRESIDENTIAL_POWER_BLUE_AUDIT", // Epic Blue Power: inspect top 2 cards and burn 1 or keep both
   PP_BLUE_IMMUNITY = "PRESIDENTIAL_POWER_BLUE_IMMUNITY", // Epic Blue Power: shield 1 player from next execution
+  INFILTRATOR_OATH = "INFILTRATOR_OATH", // 5p Epic: Infiltrator secretly swears irreversible allegiance
   POST_LEGISLATIVE = "POST_LEGISLATIVE", // Waiting for the President to end their turn.
   LIBERAL_VICTORY_POLICY = "LIBERAL_VICTORY_POLICY", // Liberal Party won through enacting Liberal policies.
   LIBERAL_VICTORY_EXECUTION = "LIBERAL_VICTORY_EXECUTION", // Liberal Party won through executing Hitler.
@@ -32,6 +33,8 @@ export type PlayerState = {
   id?: Role;
   alive: boolean;
   investigated: boolean;
+  swornAlliance?: Role;
+  won?: boolean;
 };
 
 export type GameState = {
@@ -99,6 +102,16 @@ export type GameState = {
   activeCrisis?: CrisisType;
   leakedTopPolicy?: PolicyCard | null;
 
+  /** Urna Blindada & El Infiltrado */
+  votesSecret?: boolean;
+  lastVoteSecret?: boolean;
+  hasLastVoteTally?: boolean;
+  lastVoteYesCount?: number;
+  lastVoteNoCount?: number;
+  hasInfiltrator?: boolean;
+  infiltratorOathPending?: boolean;
+  infiltratorOathSealed?: boolean;
+
   /** Libro de Actas */
   roundHistory?: RoundRecord[];
   canDeclare?: boolean;
@@ -124,6 +137,7 @@ export type PrivateViewPacket = {
   target: string;
   unlockToken: string;
   role: Role;
+  swornAlliance?: Role;
   dictatorName?: string;
   needsRoleReveal: boolean;
   pendingAction: string;

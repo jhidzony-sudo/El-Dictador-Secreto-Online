@@ -294,6 +294,8 @@ public class TestEpicModeAndMoralLaws {
 
         seedAndEnact(game, Policy.Type.FASCIST);
         assertEquals(5, game.getNumFascistPolicies());
+        assertEquals(GameState.INFILTRATOR_OATH, game.getState());
+        game.swearInfiltratorOath(game.getInfiltratorPlayer().getUsername(), Identity.LIBERAL);
         assertEquals(GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR, game.getState());
 
         // Pick a living non-president player to ban (also avoid picking who will be next president)
@@ -339,6 +341,8 @@ public class TestEpicModeAndMoralLaws {
         passVoteUnanimously(fb);
         fb.presidentDiscardPolicy(0);
         fb.chancellorEnactPolicy(0);
+        assertEquals(GameState.INFILTRATOR_OATH, fb.getState());
+        fb.swearInfiltratorOath(fb.getInfiltratorPlayer().getUsername(), Identity.LIBERAL);
         assertEquals(GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR, fb.getState());
         fb.banChancellor("P3"); // ban P3
         fb.getPlayer("P0").kill();
@@ -438,6 +442,8 @@ public class TestEpicModeAndMoralLaws {
         game.setActiveCrisisForTest(CrisisType.NONE);
         seedAndEnact(game, Policy.Type.FASCIST);
         assertEquals(6, game.getNumFascistPolicies());
+        assertEquals(GameState.INFILTRATOR_OATH, game.getState());
+        game.swearInfiltratorOath(game.getInfiltratorPlayer().getUsername(), Identity.LIBERAL);
         assertEquals(GameState.PRESIDENTIAL_POWER_EXECUTION, game.getState());
 
         // Execute shielded Hitler -> BLOCKED!
@@ -612,7 +618,9 @@ public class TestEpicModeAndMoralLaws {
         assertEquals("2R1A", rec1.getPresidentClaim());
         assertEquals("1R1A", rec1.getChancellorClaim());
         assertFalse("2R1A + 1R1A with Red enacted is consistent", rec1.isContradiction());
-        assertEquals(5, rec1.getVotes().size());
+        assertTrue("EPIC votes must be secret (Urna Blindada)", rec1.isVotesSecret());
+        assertEquals(0, rec1.getVotes().size());
+        assertEquals(5, rec1.getYesCount() + rec1.getNoCount());
 
         game.endPresidentialTerm();
 

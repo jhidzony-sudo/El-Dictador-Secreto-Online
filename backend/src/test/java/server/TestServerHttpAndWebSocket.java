@@ -1105,6 +1105,34 @@ public class TestServerHttpAndWebSocket {
                     gameState = tableWs.awaitType("game", 5);
                     break;
                 }
+                case "INFILTRATOR_OATH": {
+                    for (String candidate : pinMap.keySet()) {
+                        tableWs.send(new JSONObject()
+                                .put("command", "unlock-player")
+                                .put("lobby", code)
+                                .put("tableToken", tableToken)
+                                .put("target", candidate)
+                                .put("pin", pinMap.get(candidate)));
+                        JSONObject pv = tableWs.awaitType("private-view", 5);
+                        if ("INFILTRATOR_OATH".equals(pv.optString("pendingAction"))) {
+                            tableWs.send(new JSONObject()
+                                    .put("command", "swear-oath")
+                                    .put("lobby", code)
+                                    .put("tableToken", tableToken)
+                                    .put("actor", candidate)
+                                    .put("unlockToken", pv.getString("unlockToken"))
+                                    .put("alliance", "LIBERAL"));
+                            gameState = tableWs.awaitType("game", 5);
+                            break;
+                        } else {
+                            tableWs.send(new JSONObject()
+                                    .put("command", "lock-table")
+                                    .put("lobby", code)
+                                    .put("tableToken", tableToken));
+                        }
+                    }
+                    break;
+                }
                 default:
                     fail("Unexpected state: " + state);
             }

@@ -21,6 +21,7 @@ export enum WSCommandType {
   REGISTER_BLUE_AUDIT = "register-blue-audit",
   REGISTER_BLUE_IMMUNITY = "register-blue-immunity",
   REGISTER_DECLARATION = "register-declaration",
+  SWEAR_OATH = "swear-oath",
   // Voting action
   REGISTER_VOTE = "register-vote",
   // Policy action
@@ -55,6 +56,7 @@ export type ServerRequestPayload =
   | { command: WSCommandType.REGISTER_BLUE_AUDIT; choice: number }
   | { command: WSCommandType.REGISTER_BLUE_IMMUNITY; target: string }
   | { command: WSCommandType.REGISTER_DECLARATION; claim: string }
+  | { command: WSCommandType.SWEAR_OATH; alliance: "LIBERAL" | "FASCIST" }
   | { command: WSCommandType.REGISTER_VOTE; vote: boolean }
   | { command: WSCommandType.REGISTER_CHANCELLOR_CHOICE; choice: number }
   | { command: WSCommandType.REGISTER_PRESIDENT_CHOICE; choice: number }

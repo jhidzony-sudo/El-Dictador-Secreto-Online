@@ -45,6 +45,7 @@ public class SecretHitlerServer {
     public static final String PARAM_PIN = "pin";
     public static final String PARAM_FORMAT = "format";
     public static final String PARAM_CLAIM = "claim";
+    public static final String PARAM_ALLIANCE = "alliance";
 
     public static final String MODE_TABLE = "table";
 
@@ -85,6 +86,7 @@ public class SecretHitlerServer {
     public static final String COMMAND_REGISTER_BLUE_AUDIT = "register-blue-audit";
     public static final String COMMAND_REGISTER_BLUE_IMMUNITY = "register-blue-immunity";
     public static final String COMMAND_REGISTER_DECLARATION = "register-declaration";
+    public static final String COMMAND_SWEAR_OATH = "swear-oath";
     public static final String COMMAND_END_TERM = "end-term";
 
     // Table-mode management commands
@@ -981,6 +983,20 @@ public class SecretHitlerServer {
                             } else {
                                 lobby.lockTable();
                             }
+                        }
+                        break;
+                    }
+
+                    case COMMAND_SWEAR_OATH: {
+                        String actor = resolveGameplayActor(ctx, lobby, isTableSocket, name, message);
+                        if (actor == null) {
+                            return;
+                        }
+                        String rawAlliance = message.getString(PARAM_ALLIANCE).trim().toUpperCase();
+                        Identity alliance = Identity.valueOf(rawAlliance);
+                        lobby.game().swearInfiltratorOath(actor, alliance);
+                        if (isTableSocket) {
+                            lobby.lockTable();
                         }
                         break;
                     }

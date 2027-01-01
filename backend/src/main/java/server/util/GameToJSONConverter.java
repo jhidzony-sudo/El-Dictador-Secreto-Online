@@ -47,13 +47,26 @@ public class GameToJSONConverter {
         boolean showAllRoles = game.hasGameFinished() || role == Identity.FASCIST
                 || (role == Identity.HITLER && game.doesHitlerKnowFascists());
 
+        boolean gameFinished = game.hasGameFinished();
         for (int i = 0; i < playerList.size(); i++) {
             JSONObject playerObj = new JSONObject();
             Player player = playerList.get(i);
+            boolean isSelf = player.getUsername().equals(userName);
 
             playerObj.put("alive", player.isAlive());
-            if (player.getUsername().equals(userName) || showAllRoles) {
-                playerObj.put("id", player.getIdentity().toString());
+            if (isSelf || showAllRoles) {
+                Identity shownId = player.getIdentity();
+                if (!gameFinished && !isSelf && shownId == Identity.INFILTRATOR) {
+                    // Authoritarians / Hitler must never discover who El Infiltrado is before game over
+                    shownId = Identity.LIBERAL;
+                }
+                playerObj.put("id", shownId.toString());
+            }
+            if ((isSelf || gameFinished) && player.hasSwornOath()) {
+                playerObj.put("swornAlliance", player.getSwornAlliance().toString());
+            }
+            if (gameFinished) {
+                playerObj.put("won", game.didPlayerWin(player.getUsername()));
             }
             playerObj.put("investigated", player.hasBeenInvestigated());
 
@@ -126,6 +139,10 @@ public class GameToJSONConverter {
             playerObj.put("investigated", player.hasBeenInvestigated());
             if (revealRoles) {
                 playerObj.put("id", player.getIdentity().toString());
+                if (player.hasSwornOath()) {
+                    playerObj.put("swornAlliance", player.getSwornAlliance().toString());
+                }
+                playerObj.put("won", game.didPlayerWin(player.getUsername()));
             }
 
             playerData.put(player.getUsername(), playerObj);
@@ -142,7 +159,10 @@ public class GameToJSONConverter {
         out.put("dictatorName", lobby.getDictatorName());
         out.put("localPlayers", new JSONArray(lobby.getLocalPlayers()));
         out.put("unseenRolePlayers", new JSONArray(lobby.getUnseenRolePlayers()));
-        out.put("pendingLocalActions", new JSONObject(lobby.getPendingLocalActions()));
+        // Never leak who El Infiltrado is via pendingLocalActions on the public table screen
+        Map<String, String> publicPending = lobby.getPendingLocalActions();
+        publicPending.entrySet().removeIf(e -> "INFILTRATOR_OATH".equals(e.getValue()));
+        out.put("pendingLocalActions", new JSONObject(publicPending));
         out.put("disconnectedPlayers", new JSONArray(lobby.getDisconnectedPlayers()));
         out.put("expiresAt", lobby.getTimeout());
 
@@ -170,12 +190,23 @@ public class GameToJSONConverter {
 
         Map<String, String> pendingActions = lobby.getPendingLocalActions();
         String pendingAction = pendingActions.getOrDefault(playerName, "");
+        Player targetPlayer = game.getPlayer(playerName);
+        if (game.getState() == GameState.INFILTRATOR_OATH
+                && targetPlayer.isInfiltrator()
+                && targetPlayer.isAlive()
+                && !targetPlayer.hasSwornOath()
+                && !lobby.needsRoleReveal(playerName)) {
+            pendingAction = "INFILTRATOR_OATH";
+        }
 
         JSONObject out = new JSONObject();
         out.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_PRIVATE_VIEW);
         out.put("target", playerName);
         out.put("unlockToken", unlockToken);
-        out.put("role", game.getPlayer(playerName).getIdentity().toString());
+        out.put("role", targetPlayer.getIdentity().toString());
+        if (targetPlayer.hasSwornOath()) {
+            out.put("swornAlliance", targetPlayer.getSwornAlliance().toString());
+        }
         out.put("dictatorName", lobby.getDictatorName());
         out.put("needsRoleReveal", lobby.needsRoleReveal(playerName));
         out.put("pendingAction", pendingAction);
@@ -232,12 +263,22 @@ public class GameToJSONConverter {
 
         out.put("roundHistory", convertRoundHistory(game.getRoundHistory()));
 
-        boolean shouldMaskVotes = maskActiveVoting
+        out.put("votesSecret", game.isCurrentVoteSecret());
+        out.put("lastVoteSecret", game.isLastVoteSecret());
+        out.put("hasLastVoteTally", game.hasLastVoteTally());
+        out.put("lastVoteYesCount", game.getLastVoteYesCount());
+        out.put("lastVoteNoCount", game.getLastVoteNoCount());
+        out.put("hasInfiltrator", game.hasInfiltratorRole());
+        out.put("infiltratorOathPending", game.getState() == GameState.INFILTRATOR_OATH);
+        out.put("infiltratorOathSealed", game.isInfiltratorOathSealed());
+
+        boolean shouldMaskVotes = game.isCurrentVoteSecret()
+                || (maskActiveVoting
                 && game.getState() == GameState.CHANCELLOR_VOTING
-                && crisis != CrisisType.OPEN_BALLOT;
+                && crisis != CrisisType.OPEN_BALLOT);
 
         if (shouldMaskVotes) {
-            // Preserve keys so UI knows who has already voted, while hiding Ja/Nein values until all votes are in.
+            // Preserve keys so UI knows who has already voted, while hiding Ja/Nein values.
             Map<String, Boolean> maskedVotes = new HashMap<>();
             for (String voter : game.getVotes().keySet()) {
                 maskedVotes.put(voter, Boolean.TRUE);
@@ -275,7 +316,10 @@ public class GameToJSONConverter {
             obj.put("chancellor", rec.getChancellor() != null ? rec.getChancellor() : "");
             obj.put("enactedPolicy", rec.getEnactedPolicy() != null ? policyToJson(rec.getEnactedPolicy()) : JSONObject.NULL);
             obj.put("byChaos", rec.isByChaos());
-            obj.put("votes", new JSONObject(rec.getVotes()));
+            obj.put("votesSecret", rec.isVotesSecret());
+            obj.put("yesCount", rec.getYesCount());
+            obj.put("noCount", rec.getNoCount());
+            obj.put("votes", rec.isVotesSecret() ? new JSONObject() : new JSONObject(rec.getVotes()));
             obj.put("presidentDrawSize", rec.getPresidentDrawSize());
             obj.put("presidentClaim", rec.getPresidentClaim() != null ? rec.getPresidentClaim() : JSONObject.NULL);
             obj.put("chancellorClaim", rec.getChancellorClaim() != null ? rec.getChancellorClaim() : JSONObject.NULL);

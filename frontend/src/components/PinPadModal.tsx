@@ -14,6 +14,7 @@ import ChancellorLegislativePrompt from "../custom-alert/ChancellorLegislativePr
 import VetoPrompt from "../custom-alert/VetoPrompt";
 import PeekPrompt from "../custom-alert/PeekPrompt";
 import BlueAuditPrompt from "../custom-alert/BlueAuditPrompt";
+import InfiltratorOathPrompt from "../custom-alert/InfiltratorOathPrompt";
 import InvestigationAlert from "../custom-alert/InvestigationAlert";
 import { DeclarationBar } from "./ActaDrawerModal";
 import {
@@ -418,6 +419,11 @@ export default function PinPadModal({
               actor,
               gs,
               onDelegatedAction
+            );
+            break;
+          case "INFILTRATOR_OATH":
+            promptNode = (
+              <InfiltratorOathPrompt sendWSCommand={onDelegatedAction} />
             );
             break;
           case "END_TERM":

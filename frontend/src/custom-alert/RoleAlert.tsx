@@ -45,6 +45,8 @@ const formatRoleName = (role: Role | undefined, dictatorName: string): string =>
       return "DEMÓCRATA";
     case Role.FASCIST:
       return "AUTORITARIO";
+    case Role.INFILTRATOR:
+      return "EL INFILTRADO";
     case Role.HITLER:
       return `EL DICTADOR (${dictatorName.toUpperCase()})`;
     default:
@@ -70,6 +72,12 @@ class RoleAlert extends Component<RoleAlertProps> {
         images = LiberalImages;
         imageAlts = LiberalImagesAltText;
         break;
+      case Role.INFILTRATOR:
+        images = LiberalImages;
+        imageAlts = [
+          "Tu rol secreto es EL INFILTRADO. Tu lealtad inicial es secreta e indefinida hasta tu Juramento.",
+        ];
+        break;
       case Role.FASCIST:
         images = FascistImages;
         imageAlts = FascistImagesAltText;
@@ -92,7 +100,18 @@ class RoleAlert extends Component<RoleAlertProps> {
 
   renderKnownAllies(dictatorName: string) {
     const { role, name, gameState } = this.props;
-    if (role === Role.LIBERAL) {
+    if (role === Role.LIBERAL || role === Role.INFILTRATOR) {
+      const sworn = gameState.players?.[name]?.swornAlliance;
+      if (role === Role.INFILTRATOR && sworn && sworn !== ("UNASSIGNED" as Role)) {
+        return (
+          <div className="guide-example-box" style={{ marginTop: "10px", textAlign: "left" }}>
+            <strong>Tu Juramento Secreto:</strong>{" "}
+            {sworn === Role.LIBERAL
+              ? "🕊️ Leal a los Demócratas (irreversible)."
+              : "☠️ Leal a los Autoritarios (irreversible)."}
+          </div>
+        );
+      }
       return null;
     }
 

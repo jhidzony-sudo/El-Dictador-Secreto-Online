@@ -119,6 +119,17 @@ public class SecretHitlerGame implements Serializable {
     private CrisisType lastTriggeredCrisis = CrisisType.NONE;
     private boolean midgameCrisisTriggered = false;
 
+    // Urna Blindada (EPIC secret ballot tally)
+    private int lastVoteYesCount = 0;
+    private int lastVoteNoCount = 0;
+    private boolean lastVoteSecret = false;
+    private boolean hasLastVoteTally = false;
+
+    // El Infiltrado (5-player EPIC)
+    private boolean infiltratorOathTriggered = false;
+    private boolean infiltratorOathSealed = false;
+    private GameState stateAfterOath = GameState.POST_LEGISLATIVE;
+
     // Libro de Actas (available in both CLASSIC and EPIC)
     private List<RoundRecord> roundHistory;
 
@@ -253,6 +264,91 @@ public class SecretHitlerGame implements Serializable {
 
     public CrisisType getPendingCrisis() {
         return pendingCrisis != null ? pendingCrisis : CrisisType.NONE;
+    }
+
+    /**
+     * In EPIC mode, chancellor votes are always secret (Urna Blindada) except during
+     * the {@link CrisisType#OPEN_BALLOT} crisis round. CLASSIC mode is always public.
+     */
+    public boolean isCurrentVoteSecret() {
+        return getGameMode() == GameMode.EPIC && getActiveCrisis() != CrisisType.OPEN_BALLOT;
+    }
+
+    public boolean isLastVoteSecret() {
+        return lastVoteSecret;
+    }
+
+    public boolean hasLastVoteTally() {
+        return hasLastVoteTally;
+    }
+
+    public int getLastVoteYesCount() {
+        return lastVoteYesCount;
+    }
+
+    public int getLastVoteNoCount() {
+        return lastVoteNoCount;
+    }
+
+    public boolean hasInfiltratorRole() {
+        for (Player p : playerList) {
+            if (p.isInfiltrator()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isPlayerInfiltrator(String username) {
+        if (username == null || !hasPlayer(username)) {
+            return false;
+        }
+        return getPlayer(username).isInfiltrator();
+    }
+
+    public Player getInfiltratorPlayer() {
+        for (Player p : playerList) {
+            if (p.isInfiltrator()) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    public boolean isInfiltratorOathTriggered() {
+        return infiltratorOathTriggered;
+    }
+
+    public boolean isInfiltratorOathSealed() {
+        return infiltratorOathSealed;
+    }
+
+    /**
+     * Computes whether a player won once the game has finished.
+     * For {@link Identity#INFILTRATOR}: loses if the game ends before swearing the oath;
+     * after swearing, wins with their sworn alliance even if subsequently executed.
+     */
+    public boolean didPlayerWin(String username) {
+        if (!hasGameFinished() || username == null || !hasPlayer(username)) {
+            return false;
+        }
+        Player p = getPlayer(username);
+        boolean liberalWon = state == GameState.LIBERAL_VICTORY_POLICY
+                || state == GameState.LIBERAL_VICTORY_EXECUTION;
+        boolean fascistWon = state == GameState.FASCIST_VICTORY_POLICY
+                || state == GameState.FASCIST_VICTORY_ELECTION;
+
+        if (p.isInfiltrator()) {
+            if (!p.hasSwornOath()) {
+                return false;
+            }
+            return (p.getSwornAlliance() == Identity.LIBERAL && liberalWon)
+                    || (p.getSwornAlliance() == Identity.FASCIST && fascistWon);
+        }
+        if (p.isFascist()) {
+            return fascistWon;
+        }
+        return liberalWon;
     }
 
     /**
@@ -470,6 +566,20 @@ public class SecretHitlerGame implements Serializable {
             if (!playerList.get(randomIndex).isFascist()) {
                 playerList.get(randomIndex).setIdentity(Identity.FASCIST);
                 numFascistsToSet--;
+            }
+        }
+
+        // In 5-player EPIC mode, replace the 3rd Democrat with El Infiltrado
+        if (getGameMode() == GameMode.EPIC && players == 5) {
+            List<Player> liberalCandidates = new ArrayList<>();
+            for (Player player : playerList) {
+                if (player.getIdentity() == Identity.LIBERAL) {
+                    liberalCandidates.add(player);
+                }
+            }
+            if (!liberalCandidates.isEmpty()) {
+                Player infiltrator = liberalCandidates.get(random.nextInt(liberalCandidates.size()));
+                infiltrator.setIdentity(Identity.INFILTRATOR);
             }
         }
     }
@@ -720,6 +830,11 @@ public class SecretHitlerGame implements Serializable {
         }
 
         if (allPlayersHaveVoted) {
+            this.lastVoteYesCount = totalYesVotes;
+            this.lastVoteNoCount = totalVotes - totalYesVotes;
+            this.lastVoteSecret = isCurrentVoteSecret();
+            this.hasLastVoteTally = true;
+
             if (((float) totalYesVotes / (float) totalVotes) > VOTING_CUTOFF) { // vote passed
                 lastChancellor = currentChancellor;
                 lastPresident = currentPresident;
@@ -763,7 +878,8 @@ public class SecretHitlerGame implements Serializable {
                     newPolicy,
                     true,
                     voteMap,
-                    PRESIDENT_DRAW_SIZE));
+                    PRESIDENT_DRAW_SIZE,
+                    isCurrentVoteSecret()));
 
             onEnactPolicy(newPolicy.getType());
         } else {
@@ -934,7 +1050,8 @@ public class SecretHitlerGame implements Serializable {
                 newPolicy,
                 false,
                 voteMap,
-                currentRoundPresidentDrawSize));
+                currentRoundPresidentDrawSize,
+                isCurrentVoteSecret()));
 
         onEnactPolicy(newPolicy.getType());
     }
@@ -978,7 +1095,8 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Called AFTER a policy has been enacted; updates deck, triggers midgame crisis (EPIC),
-     * checks victory, and routes to any activated presidential power.
+     * checks victory, routes to any activated presidential power, and triggers El Infiltrado's
+     * Juramento Secreto once 4 authoritarian policies have been enacted (5p EPIC).
      */
     private void onEnactPolicy(Policy.Type policyType) {
         electionTracker = 0;
@@ -1003,40 +1121,91 @@ public class SecretHitlerGame implements Serializable {
 
         if (didElectionTrackerAdvance()) {
             this.lastState = this.state;
-            state = GameState.POST_LEGISLATIVE;
             lastChancellor = null;
             lastPresident = null;
+            if (board.getNumFascistPolicies() >= 4 && maybeTriggerInfiltratorOath(GameState.POST_LEGISLATIVE)) {
+                return;
+            }
+            state = GameState.POST_LEGISLATIVE;
             return;
         }
 
-        this.lastState = this.state;
+        GameState nextState;
         switch (board.getActivatedPower()) {
             case PEEK:
-                state = GameState.PRESIDENTIAL_POWER_PEEK;
+                nextState = GameState.PRESIDENTIAL_POWER_PEEK;
                 break;
             case EXECUTION:
-                state = GameState.PRESIDENTIAL_POWER_EXECUTION;
+                nextState = GameState.PRESIDENTIAL_POWER_EXECUTION;
                 break;
             case ELECTION:
-                state = GameState.PRESIDENTIAL_POWER_ELECTION;
+                nextState = GameState.PRESIDENTIAL_POWER_ELECTION;
                 break;
             case INVESTIGATE:
-                state = GameState.PRESIDENTIAL_POWER_INVESTIGATE;
+                nextState = GameState.PRESIDENTIAL_POWER_INVESTIGATE;
                 break;
             case BAN_CHANCELLOR:
-                state = GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR;
+                nextState = GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR;
                 break;
             case BLUE_AUDIT:
-                state = GameState.PRESIDENTIAL_POWER_BLUE_AUDIT;
+                nextState = GameState.PRESIDENTIAL_POWER_BLUE_AUDIT;
                 break;
             case BLUE_IMMUNITY:
-                state = GameState.PRESIDENTIAL_POWER_BLUE_IMMUNITY;
+                nextState = GameState.PRESIDENTIAL_POWER_BLUE_IMMUNITY;
                 break;
             case NONE:
             default:
-                state = GameState.POST_LEGISLATIVE;
+                nextState = GameState.POST_LEGISLATIVE;
                 break;
         }
+
+        this.lastState = this.state;
+        if (board.getNumFascistPolicies() >= 4 && maybeTriggerInfiltratorOath(nextState)) {
+            return;
+        }
+        state = nextState;
+    }
+
+    /**
+     * Triggers the one-time private Juramento Secreto phase in 5-player EPIC mode if
+     * El Infiltrado exists, is still alive, and has not yet sworn allegiance.
+     */
+    private boolean maybeTriggerInfiltratorOath(GameState nextStateAfterOath) {
+        if (getGameMode() != GameMode.EPIC || playerList.size() != 5 || infiltratorOathTriggered) {
+            return false;
+        }
+        Player infiltrator = getInfiltratorPlayer();
+        if (infiltrator == null || !infiltrator.isAlive() || infiltrator.hasSwornOath()) {
+            return false;
+        }
+        infiltratorOathTriggered = true;
+        stateAfterOath = nextStateAfterOath != null ? nextStateAfterOath : GameState.POST_LEGISLATIVE;
+        this.lastState = this.state;
+        state = GameState.INFILTRATOR_OATH;
+        return true;
+    }
+
+    /**
+     * Records El Infiltrado's irreversible private allegiance choice and resumes the game.
+     */
+    public void swearInfiltratorOath(String playerName, Identity alliance) {
+        if (state != GameState.INFILTRATOR_OATH) {
+            throw new IllegalStateException("No hay un Juramento Secreto activo en este momento.");
+        }
+        if (playerName == null || !hasPlayer(playerName)) {
+            throw new IllegalArgumentException("El jugador '" + playerName + "' no pertenece a la partida.");
+        }
+        Player player = getPlayer(playerName);
+        if (!player.isInfiltrator()) {
+            throw new IllegalStateException("Solo El Infiltrado puede realizar el Juramento Secreto.");
+        }
+        if (!player.isAlive()) {
+            throw new IllegalStateException("Un jugador eliminado no puede realizar el Juramento Secreto.");
+        }
+        player.setSwornAlliance(alliance);
+        infiltratorOathSealed = true;
+        this.lastState = this.state;
+        this.state = stateAfterOath != null ? stateAfterOath : GameState.POST_LEGISLATIVE;
     }
 
     // </editor-fold>
@@ -1225,7 +1394,9 @@ public class SecretHitlerGame implements Serializable {
             this.lastState = this.state;
             state = GameState.LIBERAL_VICTORY_EXECUTION;
         } else {
-            concludePresidentialActions();
+            if (!maybeTriggerInfiltratorOath(GameState.POST_LEGISLATIVE)) {
+                concludePresidentialActions();
+            }
         }
     }
 

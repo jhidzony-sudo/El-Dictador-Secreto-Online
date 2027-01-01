@@ -14,6 +14,7 @@ public class Player implements Serializable {
     private boolean investigated;
 
     private boolean isCPU = false;
+    private Identity swornAlliance = Identity.UNASSIGNED;
 
     /**
      * Constructs a new Player with the given username.
@@ -27,6 +28,7 @@ public class Player implements Serializable {
         id = Identity.UNASSIGNED;
         isAlive = true;
         investigated = false;
+        swornAlliance = Identity.UNASSIGNED;
     }
 
     public String getUsername() {
@@ -42,6 +44,7 @@ public class Player implements Serializable {
      */
     public void setIdentity(Identity id) {
         this.id = id;
+        this.swornAlliance = Identity.UNASSIGNED;
     }
 
     public Identity getIdentity() {
@@ -60,6 +63,31 @@ public class Player implements Serializable {
         return this.id.equals(Identity.HITLER);
     }
 
+    public boolean isInfiltrator() {
+        return this.id.equals(Identity.INFILTRATOR);
+    }
+
+    public Identity getSwornAlliance() {
+        return swornAlliance != null ? swornAlliance : Identity.UNASSIGNED;
+    }
+
+    public boolean hasSwornOath() {
+        return swornAlliance == Identity.LIBERAL || swornAlliance == Identity.FASCIST;
+    }
+
+    public void setSwornAlliance(Identity alliance) {
+        if (!isInfiltrator()) {
+            throw new IllegalStateException("Solo El Infiltrado puede hacer el Juramento Secreto.");
+        }
+        if (hasSwornOath()) {
+            throw new IllegalStateException("El Juramento Secreto es irreversible.");
+        }
+        if (alliance != Identity.LIBERAL && alliance != Identity.FASCIST) {
+            throw new IllegalArgumentException("La lealtad jurada debe ser LIBERAL o FASCIST.");
+        }
+        this.swornAlliance = alliance;
+    }
+
     public void kill() {
         isAlive = false;
     }
@@ -72,6 +100,7 @@ public class Player implements Serializable {
 
     /**
      * @return true if the player is fascist or hitler.
+     * Note: INFILTRATOR always returns false so party investigations show LIBERAL.
      */
     public boolean isFascist() {
         return this.id.equals(Identity.HITLER) || this.id.equals(Identity.FASCIST);

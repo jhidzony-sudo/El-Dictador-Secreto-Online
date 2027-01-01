@@ -7,6 +7,7 @@ export enum Role {
   LIBERAL = "LIBERAL",
   FASCIST = "FASCIST",
   HITLER = "HITLER",
+  INFILTRATOR = "INFILTRATOR",
 }
 
 export type PolicyCard = {
@@ -32,6 +33,9 @@ export type RoundRecord = {
   enactedPolicy: PolicyCard;
   byChaos: boolean;
   votes: Record<string, boolean>;
+  votesSecret?: boolean;
+  yesCount?: number;
+  noCount?: number;
   presidentDrawSize?: number;
   presidentClaim?: string | null;
   chancellorClaim?: string | null;

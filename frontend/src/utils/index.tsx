@@ -72,6 +72,8 @@ export const getPendingActionLabel = (action: string): string => {
       return "Auditoría Pública";
     case "BLUE_IMMUNITY":
       return "Escudo Constitucional";
+    case "INFILTRATOR_OATH":
+      return "Juramento secreto";
     case "DECLARE":
       return "Declarar al Acta";
     case "END_TERM":

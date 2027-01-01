@@ -22,6 +22,9 @@ public class RoundRecord implements Serializable {
     private final boolean byChaos;
     private final Map<String, Boolean> votes;
     private final int presidentDrawSize;
+    private final boolean votesSecret;
+    private final int yesCount;
+    private final int noCount;
 
     private String presidentClaim;
     private String chancellorClaim;
@@ -35,12 +38,37 @@ public class RoundRecord implements Serializable {
             boolean byChaos,
             Map<String, Boolean> votes,
             int presidentDrawSize) {
+        this(round, president, chancellor, enactedPolicy, byChaos, votes, presidentDrawSize, false);
+    }
+
+    public RoundRecord(
+            int round,
+            String president,
+            String chancellor,
+            Policy enactedPolicy,
+            boolean byChaos,
+            Map<String, Boolean> votes,
+            int presidentDrawSize,
+            boolean votesSecret) {
         this.round = round;
         this.president = president;
         this.chancellor = chancellor;
         this.enactedPolicy = enactedPolicy;
         this.byChaos = byChaos;
-        this.votes = votes != null ? new HashMap<>(votes) : new HashMap<>();
+        Map<String, Boolean> rawVotes = votes != null ? new HashMap<>(votes) : new HashMap<>();
+        int yes = 0;
+        int no = 0;
+        for (Boolean v : rawVotes.values()) {
+            if (Boolean.TRUE.equals(v)) {
+                yes++;
+            } else {
+                no++;
+            }
+        }
+        this.yesCount = yes;
+        this.noCount = no;
+        this.votesSecret = votesSecret;
+        this.votes = votesSecret ? new HashMap<>() : rawVotes;
         this.presidentDrawSize = presidentDrawSize > 0 ? presidentDrawSize : SecretHitlerGame.PRESIDENT_DRAW_SIZE;
         this.presidentClaim = null;
         this.chancellorClaim = null;
@@ -68,7 +96,19 @@ public class RoundRecord implements Serializable {
     }
 
     public Map<String, Boolean> getVotes() {
-        return new HashMap<>(votes);
+        return votesSecret ? new HashMap<>() : new HashMap<>(votes);
+    }
+
+    public boolean isVotesSecret() {
+        return votesSecret;
+    }
+
+    public int getYesCount() {
+        return yesCount;
+    }
+
+    public int getNoCount() {
+        return noCount;
     }
 
     public int getPresidentDrawSize() {

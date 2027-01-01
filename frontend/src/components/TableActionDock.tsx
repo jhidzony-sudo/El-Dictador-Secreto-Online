@@ -44,6 +44,8 @@ export default function TableActionDock({
           <div style={{ fontSize: "0.76rem", opacity: 0.78 }}>
             {localPlayers.length === 0
               ? "Tablero público (todos juegan en celular)."
+              : gameState.infiltratorOathPending
+              ? "🗝️ Pacto secreto pendiente: cada jugador vivo puede revisar con su PIN."
               : pendingCount > 0
               ? `${pendingCount} ${
                   pendingCount === 1

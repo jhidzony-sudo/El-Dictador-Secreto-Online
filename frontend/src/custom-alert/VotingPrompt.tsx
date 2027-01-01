@@ -129,12 +129,17 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                 }
               </p>
 
-              {gs.activeCrisis === "OPEN_BALLOT" && (
+              {gs.activeCrisis === "OPEN_BALLOT" ? (
                 <p className="left-align" style={{ color: "#fde68a" }}>
                   📢 Crisis de Voto Abierto: tu voto se mostrará públicamente en
                   el tablero en cuanto lo emitas.
                 </p>
-              )}
+              ) : gs.votesSecret ? (
+                <p className="left-align" style={{ color: "#93c5fd" }}>
+                  🔒 Urna Blindada: nadie verá qué votó cada jugador. Solo se
+                  revelará el marcador total al cerrar la votación.
+                </p>
+              ) : null}
 
               {gs.fascistPolicies >= minForHitlerWin && (
                 <p className="highlight left-align">

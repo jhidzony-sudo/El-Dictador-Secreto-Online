@@ -91,7 +91,8 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
         (myPlayerData.getIdentity() == Identity.HITLER && game.doesHitlerKnowFascists())) {
       for (Player player : playerList) {
         if (!player.getUsername().equals(myName)) {
-          knownPlayerRoles.put(player.getUsername(), player.getIdentity());
+          Identity seen = player.isInfiltrator() ? Identity.LIBERAL : player.getIdentity();
+          knownPlayerRoles.put(player.getUsername(), seen);
         }
       }
     }
@@ -183,11 +184,38 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
         return handlePresidentialPowerBlueAudit(game);
       case PRESIDENTIAL_POWER_BLUE_IMMUNITY:
         return handlePresidentialPowerBlueImmunity(game);
+      case INFILTRATOR_OATH:
+        return handleInfiltratorOath(game);
       case POST_LEGISLATIVE:
         return handlePostLegislative(game);
       default:
         return false;
     }
+  }
+
+  private Identity getEffectiveIdentity() {
+    if (myPlayerData.isInfiltrator()) {
+      return myPlayerData.hasSwornOath() ? myPlayerData.getSwornAlliance() : Identity.LIBERAL;
+    }
+    return myPlayerData.getIdentity();
+  }
+
+  private boolean handleInfiltratorOath(SecretHitlerGame game) {
+    if (!myPlayerData.isInfiltrator() || myPlayerData.hasSwornOath()) {
+      return false;
+    }
+    if (random == null) {
+      random = new Random();
+    }
+    // Tactical heuristic: lean slightly toward the team closer to victory, with uncertainty
+    double blueProgress = (double) game.getNumLiberalPolicies() / Math.max(1, game.getLiberalPoliciesToWin());
+    double redProgress = (double) game.getNumFascistPolicies() / Math.max(1, game.getFascistPoliciesToWin());
+    double probLiberal = 0.5 + 0.4 * (blueProgress - redProgress);
+    probLiberal = Math.max(0.2, Math.min(0.8, probLiberal));
+    Identity chosen = random.nextDouble() < probLiberal ? Identity.LIBERAL : Identity.FASCIST;
+    game.swearInfiltratorOath(myName, chosen);
+    knownPlayerRoles.put(myName, chosen);
+    return true;
   }
 
   private boolean isFascistInDanger(SecretHitlerGame game) {
@@ -228,13 +256,13 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     }
 
     String chancellorName;
-    if (myPlayerData.getIdentity() == Identity.FASCIST) {
+    if (getEffectiveIdentity() == Identity.FASCIST) {
       if (canHitlerWinByElection(game)) {
         chancellorName = chooseRandomPlayerWeighted(eligiblePlayers, 0.35f, 1.5f, 0.15f, 0.05f);
       } else {
         chancellorName = chooseRandomPlayerWeighted(eligiblePlayers, 1f, 0.25f, 0.5f, 0.25f);
       }
-    } else if (myPlayerData.getIdentity() == Identity.HITLER) {
+    } else if (getEffectiveIdentity() == Identity.HITLER) {
       chancellorName = chooseRandomPlayerWeighted(eligiblePlayers, 0.5f, 0, 1, 0.25f);
     } else {
       if (canHitlerWinByElection(game)) {
@@ -272,7 +300,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
       return false;
     }
 
-    Identity myId = myPlayerData.getIdentity();
+    Identity myId = getEffectiveIdentity();
     String chancellor = game.getCurrentChancellor();
     String president = game.getCurrentPresident();
     int presidentRep = getPlayerReputationWithIdentity(president);
@@ -363,7 +391,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     int liberalPolicyCount = handSize - fascistPolicyCount;
 
     int policyIndexToRemove = 0;
-    Identity myId = myPlayerData.getIdentity();
+    Identity myId = getEffectiveIdentity();
 
     if (fascistPolicyCount == handSize || liberalPolicyCount == handSize) {
       policyIndexToRemove = 0;
@@ -406,7 +434,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
       return false;
     }
 
-    Identity myId = myPlayerData.getIdentity();
+    Identity myId = getEffectiveIdentity();
     List<Policy> policies = game.getChancellorLegislativeChoices();
 
     if (lastChancellorReceivedRound != game.getRound()) {
@@ -456,7 +484,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
       return false;
     }
 
-    Identity myId = myPlayerData.getIdentity();
+    Identity myId = getEffectiveIdentity();
     List<Policy> policies = game.getChancellorLegislativeChoices();
 
     if (policies.get(0).getType() == policies.get(1).getType()) {
@@ -495,7 +523,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
       }
     }
     String selectedPlayer;
-    if (myPlayerData.getIdentity() == Identity.LIBERAL) {
+    if (getEffectiveIdentity() == Identity.LIBERAL) {
       selectedPlayer = chooseRandomPlayerWeighted(candidates, 1f, 0, -0.4f, 0.5f);
     } else {
       selectedPlayer = chooseRandomPlayerWeighted(candidates, 1f, 1f, 1f, 0.5f);
@@ -510,7 +538,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     }
     List<Player> playerList = removeDeadPlayersAndSelf(game.getPlayerList());
     String selectedPlayer;
-    if (myPlayerData.getIdentity() == Identity.LIBERAL) {
+    if (getEffectiveIdentity() == Identity.LIBERAL) {
       selectedPlayer = chooseRandomPlayerWeighted(playerList, -0.8f, 0, 1f, 0.5f);
     } else {
       selectedPlayer = chooseRandomPlayerWeighted(playerList, 1f, 1f, 0.5f, 0.5f);
@@ -526,7 +554,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
 
     List<Player> playerList = removeDeadPlayersAndSelf(game.getPlayerList());
     String selectedPlayer;
-    if (myPlayerData.getIdentity() == Identity.LIBERAL) {
+    if (getEffectiveIdentity() == Identity.LIBERAL) {
       selectedPlayer = chooseRandomPlayerWeighted(playerList, 1f, 1f, -0.4f, 0);
     } else {
       // Fascist/Hitler avoids executing known Hitler
@@ -549,7 +577,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     }
     List<Player> candidates = removeDeadPlayersAndSelf(game.getPlayerList());
     String selectedPlayer;
-    if (myPlayerData.getIdentity() == Identity.LIBERAL) {
+    if (getEffectiveIdentity() == Identity.LIBERAL) {
       selectedPlayer = chooseRandomPlayerWeighted(candidates, 1f, 1f, 0.1f, 0.1f);
     } else {
       selectedPlayer = chooseRandomPlayerWeighted(candidates, 0.1f, 0f, 1f, 0.2f);
@@ -564,7 +592,7 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     }
     List<Policy> auditCards = game.getBlueAuditCards();
     int choice = -1;
-    if (myPlayerData.getIdentity() == Identity.LIBERAL) {
+    if (getEffectiveIdentity() == Identity.LIBERAL) {
       int fascistIdx = tryGetIndexOfPolicy(auditCards, Policy.Type.FASCIST);
       if (fascistIdx >= 0) {
         choice = fascistIdx;
@@ -586,9 +614,9 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
     List<Player> others = removeDeadPlayersAndSelf(game.getPlayerList());
     String target = myName;
 
-    if (myPlayerData.getIdentity() == Identity.HITLER) {
+    if (getEffectiveIdentity() == Identity.HITLER) {
       target = myName;
-    } else if (myPlayerData.getIdentity() == Identity.FASCIST) {
+    } else if (getEffectiveIdentity() == Identity.FASCIST) {
       // Protect known Hitler if alive; otherwise self or fellow fascist
       for (Player p : others) {
         if (knownPlayerRoles.get(p.getUsername()) == Identity.HITLER) {

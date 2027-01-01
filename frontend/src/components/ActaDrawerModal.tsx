@@ -328,25 +328,45 @@ export default function ActaDrawerModal({
                     )}
                   </div>
 
-                  {voteEntries.length > 0 && (
+                  {entry.votesSecret ? (
                     <div
                       style={{
                         fontSize: "0.8rem",
-                        opacity: 0.78,
+                        opacity: 0.85,
                         marginBottom: "6px",
                       }}
                     >
-                      <strong>Votos:</strong>{" "}
+                      <strong>🔒 Urna Blindada:</strong>{" "}
                       <span style={{ color: "#86efac" }}>
-                        {yesVoters.length} SÍ
-                      </span>
-                      {yesVoters.length > 0 ? ` (${yesVoters.join(", ")})` : ""}{" "}
-                      ·{" "}
+                        {entry.yesCount ?? 0} SÍ
+                      </span>{" "}
+                      —{" "}
                       <span style={{ color: "#fca5a5" }}>
-                        {noVoters.length} NO
-                      </span>
-                      {noVoters.length > 0 ? ` (${noVoters.join(", ")})` : ""}
+                        {entry.noCount ?? 0} NO
+                      </span>{" "}
+                      <span style={{ opacity: 0.65 }}>(votos secretos)</span>
                     </div>
+                  ) : (
+                    voteEntries.length > 0 && (
+                      <div
+                        style={{
+                          fontSize: "0.8rem",
+                          opacity: 0.78,
+                          marginBottom: "6px",
+                        }}
+                      >
+                        <strong>Votos:</strong>{" "}
+                        <span style={{ color: "#86efac" }}>
+                          {yesVoters.length} SÍ
+                        </span>
+                        {yesVoters.length > 0 ? ` (${yesVoters.join(", ")})` : ""}{" "}
+                        ·{" "}
+                        <span style={{ color: "#fca5a5" }}>
+                          {noVoters.length} NO
+                        </span>
+                        {noVoters.length > 0 ? ` (${noVoters.join(", ")})` : ""}
+                      </div>
+                    )
                   )}
 
                   {!entry.byChaos && (

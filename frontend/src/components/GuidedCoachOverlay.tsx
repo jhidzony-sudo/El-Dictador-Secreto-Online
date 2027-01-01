@@ -23,7 +23,21 @@ const TIP_CATALOG: Record<string, TipDefinition> = {
     badge: "🧭 GUÍA · MODO ÉPICO",
     title: "Bienvenido a Épico: Conspiración",
     body:
-      "Meta: 7 leyes Azules o 8 Rojas (Zona Hitler desde 5 Rojas; Veto en 6). Hitler NO conoce a los autoritarios en ningún tamaño de grupo, hay Poderes Azules (Auditoría y Escudo), Crisis parlamentarias y Libro de Actas.",
+      "Meta: 7 leyes Azules o 8 Rojas (Zona Hitler desde 5 Rojas; Veto en 6). Hitler NO conoce a los autoritarios, la Urna Blindada oculta cada voto individual (salvo en crisis de Voto Abierto), y en 5 jugadores existe El Infiltrado.",
+  },
+  urna_blindada: {
+    id: "urna_blindada",
+    badge: "🧭 GUÍA · URNA BLINDADA",
+    title: "🔒 Votos secretos en Modo Épico",
+    body:
+      "En Modo Épico nadie ve quién votó SÍ o NO: solo aparece el marcador total al cerrar la urna. Únicamente cuando se activa la crisis 📢 Voto Abierto se destapan los votos por 1 ronda.",
+  },
+  infiltrator_oath: {
+    id: "infiltrator_oath",
+    badge: "🧭 GUÍA · JURAMENTO SECRETO",
+    title: "🗝️ El Infiltrado elige bando",
+    body:
+      "En la 1.ª ejecución o en la 4.ª ley roja, El Infiltrado (5 jugadores) jura lealtad secreta e irreversible a Demócratas o Autoritarios. Nadie sabrá qué eligió y ganará con ese bando aunque muera después.",
   },
   nomination: {
     id: "nomination",
@@ -162,6 +176,11 @@ function getCandidateTipIds(gs: GameState): string[] {
     candidates.push(`crisis_${crisis}`);
   }
 
+  // 1b. Infiltrator Oath phase
+  if (gs.state === LobbyState.INFILTRATOR_OATH) {
+    candidates.push("infiltrator_oath");
+  }
+
   // 2. Presidential powers
   switch (gs.state) {
     case LobbyState.PP_INVESTIGATE:
@@ -221,6 +240,9 @@ function getCandidateTipIds(gs: GameState): string[] {
       candidates.push("nomination");
       break;
     case LobbyState.CHANCELLOR_VOTING:
+      if (gs.votesSecret) {
+        candidates.push("urna_blindada");
+      }
       candidates.push("voting");
       break;
     case LobbyState.LEGISLATIVE_PRESIDENT:

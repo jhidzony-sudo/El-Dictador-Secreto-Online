@@ -6,6 +6,7 @@ import "./components/ModernUI.css";
 
 import CustomAlert from "./custom-alert/CustomAlert";
 import RoleAlert from "./custom-alert/RoleAlert";
+import InfiltratorOathPrompt from "./custom-alert/InfiltratorOathPrompt";
 import EventBar from "./event-bar/EventBar";
 
 import {
@@ -2385,6 +2386,25 @@ class App extends Component<{}, AppState> {
           }
           break;
 
+        case LobbyState.INFILTRATOR_OATH: {
+          this.queueEventUpdate("PACTO SECRETO");
+          const myRole = newState.players?.[name]?.id;
+          if (!isTable && myRole === Role.INFILTRATOR) {
+            this.queueAlert(
+              <InfiltratorOathPrompt sendWSCommand={this.sendWSCommand} />
+            );
+          } else if (isTable) {
+            this.queueStatusMessage(
+              "🗝️ Un pacto secreto aguarda... si eres El Infiltrado, ingresa tu PIN en Turnos con PIN."
+            );
+          } else {
+            this.queueStatusMessage(
+              "🗝️ Un pacto secreto se está sellando en las sombras..."
+            );
+          }
+          break;
+        }
+
         case STATE_POST_LEGISLATIVE:
           switch (newState.lastState) {
             case STATE_PP_ELECTION:
@@ -2716,38 +2736,49 @@ class App extends Component<{}, AppState> {
   }
 
   showVotes(newState: GameState) {
-    this.setState({ statusBarText: "Contando votos..." });
-    setTimeout(() => {
-      this.setState({ showVotes: true });
-    }, 1000);
+    const isSecret = Boolean(newState.lastVoteSecret);
+    this.setState({ statusBarText: isSecret ? "🔒 Abriendo urna blindada..." : "Contando votos..." });
+
+    if (!isSecret) {
+      setTimeout(() => {
+        this.setState({ showVotes: true });
+      }, 1000);
+    }
 
     let noVotes = 0;
     let yesVotes = 0;
-    Object.values(newState.userVotes || {}).forEach((value) => {
-      if (value) {
-        yesVotes++;
-      } else {
-        noVotes++;
-      }
-    });
+    if (isSecret && newState.hasLastVoteTally) {
+      yesVotes = newState.lastVoteYesCount ?? 0;
+      noVotes = newState.lastVoteNoCount ?? 0;
+    } else {
+      Object.values(newState.userVotes || {}).forEach((value) => {
+        if (value) {
+          yesVotes++;
+        } else {
+          noVotes++;
+        }
+      });
+    }
+
     setTimeout(() => {
+      const prefix = isSecret ? "🔒 " : "";
       if (yesVotes > noVotes) {
         this.setState({
-          statusBarText: yesVotes + " - " + noVotes + ": Votación aprobada",
+          statusBarText: `${prefix}${yesVotes} SÍ — ${noVotes} NO: Votación aprobada`,
         });
       } else {
         this.setState({
-          statusBarText: yesVotes + " - " + noVotes + ": Votación rechazada",
+          statusBarText: `${prefix}${yesVotes} SÍ — ${noVotes} NO: Votación rechazada`,
         });
       }
-    }, 2000);
+    }, isSecret ? 900 : 2000);
     setTimeout(
       () => this.setState({ showVotes: false, statusBarText: "" }),
-      6000
+      isSecret ? 4800 : 6000
     );
     setTimeout(() => {
       this.onAnimationFinish();
-    }, 6500);
+    }, isSecret ? 5200 : 6500);
   }
 
   addServerOKListener(func: () => void) {
