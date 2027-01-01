@@ -13,7 +13,7 @@ import YesVote from "../assets/vote-yes.png";
 import NoVote from "../assets/vote-no.png";
 import Player from "../player/Player";
 import { GameState, Role, SendWSCommand, WSCommandType } from "../types";
-import { getMatchDictator } from "../utils";
+import { doesHitlerKnowFascists, getMatchDictator } from "../utils";
 
 type VotingPromptProps = {
   gameState: GameState;
@@ -38,22 +38,16 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
     this.onButtonClick = this.onButtonClick.bind(this);
   }
 
-  /**
-   * Returns whether the chancellor's role should be shown on the card.
-   * @return {boolean} Returns true iff the chancellor should be shown. This can happen if:
-   *          - The player is fascist and the chancellor is fascist/hitler
-   *          - The player is hitler, the chancellor is fascist, and there are 5-6 players.
-   */
   shouldChancellorRoleBeShown() {
-    let game = this.props.gameState;
-    let userData = game[PARAM_PLAYERS][this.props.user];
-    let chancellor = game[PARAM_CHANCELLOR];
-    let chancellorData = game[PARAM_PLAYERS][chancellor];
+    const game = this.props.gameState;
+    const userData = game[PARAM_PLAYERS][this.props.user];
+    const chancellor = game[PARAM_CHANCELLOR];
+    const chancellorData = game[PARAM_PLAYERS][chancellor];
     if (!userData || !chancellorData) {
       return false;
     }
-    let userRole = userData[PLAYER_IDENTITY];
-    let chancellorRole = chancellorData[PLAYER_IDENTITY];
+    const userRole = userData[PLAYER_IDENTITY];
+    const chancellorRole = chancellorData[PLAYER_IDENTITY];
     switch (userRole) {
       case Role.LIBERAL:
         return false;
@@ -63,7 +57,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
         }
         break;
       case Role.HITLER:
-        if (chancellorRole === Role.FASCIST && game.playerOrder.length <= 6) {
+        if (chancellorRole === Role.FASCIST && doesHitlerKnowFascists(game)) {
           return true;
         }
         break;
@@ -72,19 +66,12 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
     return false;
   }
 
-  /**
-   * Called when the confirm button is clicked.
-   * @effects Attempts to send the server a command with the player's vote, and locks access to the button
-   *          for {@code SERVER_TIMEOUT} ms.
-   */
   onButtonClick() {
-    // Lock the button so that it can't be pressed multiple times.
     this.timeoutID = setTimeout(() => {
       this.setState({ waitingForServer: false });
     }, SERVER_TIMEOUT);
     this.setState({ waitingForServer: true });
 
-    // Contact the server using provided method.
     this.props.sendWSCommand({
       command: WSCommandType.REGISTER_VOTE,
       vote: this.state.selection === "yes",
@@ -92,21 +79,28 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
   }
 
   componentWillUnmount() {
-    clearTimeout(this.timeoutID);
+    if (this.timeoutID) {
+      clearTimeout(this.timeoutID);
+    }
   }
 
   render() {
-    let dictatorName = getMatchDictator(
-      this.props.gameState.playerOrder,
-      this.props.gameState.dictatorName
-    );
-    let chancellorName = this.props.gameState[PARAM_CHANCELLOR];
-    let shouldShowChancellorRole = this.shouldChancellorRoleBeShown();
-    let chancellorData = this.props.gameState[PARAM_PLAYERS][chancellorName];
-    let chancellorRole = chancellorData
+    const gs = this.props.gameState;
+    const dictatorName = getMatchDictator(gs.playerOrder, gs.dictatorName);
+    const chancellorName = gs[PARAM_CHANCELLOR];
+    const shouldShowChancellorRole = this.shouldChancellorRoleBeShown();
+    const chancellorData = gs[PARAM_PLAYERS][chancellorName];
+    const chancellorRole = chancellorData
       ? chancellorData[PLAYER_IDENTITY]
       : undefined;
-    let presidentName = this.props.gameState[PARAM_PRESIDENT];
+    const presidentName = gs[PARAM_PRESIDENT];
+    const minForHitlerWin =
+      typeof gs.minPoliciesForHitlerWin === "number"
+        ? gs.minPoliciesForHitlerWin
+        : gs.gameMode === "EPIC"
+        ? 5
+        : 3;
+
     return (
       <ButtonPrompt
         label={"VOTACIÓN"}
@@ -120,11 +114,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                 role={chancellorRole}
                 dictatorName={dictatorName}
                 style={{ marginRight: "10px" }}
-                icon={
-                  (this.props.gameState.icon &&
-                    this.props.gameState.icon[chancellorName]) ||
-                  "p_default"
-                }
+                icon={(gs.icon && gs.icon[chancellorName]) || "p_default"}
               />
 
               <p className="left-align">
@@ -139,14 +129,19 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
                 }
               </p>
 
-              {/* These are two optional warnings that appear when player decisions are extra critical,
-                                      such as if fascists can win the game or if the voting tracker will hit the end. */}
-              {this.props.gameState.fascistPolicies >= 3 && (
+              {gs.activeCrisis === "OPEN_BALLOT" && (
+                <p className="left-align" style={{ color: "#fde68a" }}>
+                  📢 Crisis de Voto Abierto: tu voto se mostrará públicamente en
+                  el tablero en cuanto lo emitas.
+                </p>
+              )}
+
+              {gs.fascistPolicies >= minForHitlerWin && (
                 <p className="highlight left-align">
                   {`¡Los autoritarios ganarán si ${dictatorName} es elegido canciller!`}
                 </p>
               )}
-              {this.props.gameState.electionTracker === 2 && (
+              {gs.electionTracker === 2 && (
                 <p className="highlight left-align">
                   {
                     "Si esta votación falla, la próxima ley del mazo se promulgará inmediatamente."
@@ -167,7 +162,7 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
             className={
               "selectable " +
               (this.state.selection === "yes" ? "selected " : "")
-            } /*Determines if this should be selected.*/
+            }
             src={YesVote}
             alt={"¡SÍ!"}
             onClick={() => this.setState({ selection: "yes" })}
@@ -188,3 +183,4 @@ class VotingPrompt extends Component<VotingPromptProps, VotingPromptState> {
 }
 
 export default VotingPrompt;
+

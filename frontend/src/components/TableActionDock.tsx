@@ -1,6 +1,6 @@
 import React from "react";
 import portraits, { defaultPortrait } from "../assets";
-import { GameState } from "../types";
+import { GameState, LobbyState } from "../types";
 import { getPendingActionLabel } from "../utils";
 
 type TableActionDockProps = {
@@ -18,24 +18,39 @@ export default function TableActionDock({
   onSelectPlayerAction,
   onConsultRole,
 }: TableActionDockProps) {
-  const pendingCount = localPlayers.filter((p) => Boolean(pendingLocalActions[p]))
-    .length;
+  const pendingCount = localPlayers.filter((p) =>
+    Boolean(pendingLocalActions[p])
+  ).length;
+
+  const latestRecord =
+    gameState.roundHistory && gameState.roundHistory.length > 0
+      ? gameState.roundHistory[gameState.roundHistory.length - 1]
+      : undefined;
+  const chancellorCanOptionallyDeclare =
+    gameState.state === LobbyState.POST_LEGISLATIVE &&
+    Boolean(gameState.canDeclare) &&
+    Boolean(latestRecord) &&
+    !latestRecord?.byChaos &&
+    !latestRecord?.chancellorClaim;
 
   return (
-    <section className="table-dock" aria-label="Acciones de jugadores en la mesa">
+    <section
+      className="table-dock"
+      aria-label="Acciones de jugadores en la mesa"
+    >
       <div className="table-dock-header">
         <div>
-          <strong>Mesa compartida · Turnos con PIN</strong>
-          <div style={{ fontSize: "0.85rem", opacity: 0.78 }}>
+          <strong>Turnos con PIN</strong>
+          <div style={{ fontSize: "0.76rem", opacity: 0.78 }}>
             {localPlayers.length === 0
-              ? "Tablero público (todos los jugadores juegan desde sus celulares)."
+              ? "Tablero público (todos juegan en celular)."
               : pendingCount > 0
               ? `${pendingCount} ${
                   pendingCount === 1
-                    ? "jugador debe levantar el dispositivo"
-                    : "jugadores deben levantar el dispositivo"
-                } e ingresar su PIN.`
-              : "Esperando la jugada de otro jugador en celular o de un bot..."}
+                    ? "jugador pendiente"
+                    : "jugadores pendientes"
+                }`
+              : "Esperando jugada externa o bot..."}
           </div>
         </div>
 
@@ -44,8 +59,9 @@ export default function TableActionDock({
             type="button"
             className="btn-ghost"
             onClick={onConsultRole}
+            style={{ minHeight: "34px", padding: "5px 10px", fontSize: "0.78rem" }}
           >
-            Consultar mi rol secreto
+            Ver mi rol
           </button>
         )}
       </div>
@@ -55,6 +71,10 @@ export default function TableActionDock({
           {localPlayers.map((player) => {
             const action = pendingLocalActions[player] || "";
             const isUrgent = Boolean(action);
+            const isChanOptionalDeclare =
+              !isUrgent &&
+              chancellorCanOptionallyDeclare &&
+              player === gameState.chancellor;
             const playerData = gameState.players && gameState.players[player];
             const isAlive = playerData ? playerData.alive : true;
             const iconKey =
@@ -67,22 +87,29 @@ export default function TableActionDock({
                 className={
                   "table-turn-chip" + (isUrgent ? " urgent" : " done")
                 }
-                onClick={() => onSelectPlayerAction(player, action)}
+                onClick={() =>
+                  onSelectPlayerAction(
+                    player,
+                    action || (isChanOptionalDeclare ? "DECLARE" : "")
+                  )
+                }
               >
                 <img
                   src={portraits[iconKey] || portraits[defaultPortrait]}
                   alt={player}
                   style={{
-                    width: "30px",
-                    height: "30px",
+                    width: "24px",
+                    height: "24px",
                     borderRadius: "50%",
                     objectFit: "cover",
                   }}
                 />
                 <span style={{ fontWeight: 700 }}>{player}</span>
-                <span style={{ fontSize: "0.82rem", opacity: 0.9 }}>
+                <span style={{ fontSize: "0.76rem", opacity: 0.9 }}>
                   {isUrgent
                     ? `• ${getPendingActionLabel(action)}`
+                    : isChanOptionalDeclare
+                    ? "• Declarar (opc.)"
                     : isAlive
                     ? "• Listo"
                     : "• Ejecutado"}
@@ -95,3 +122,4 @@ export default function TableActionDock({
     </section>
   );
 }
+

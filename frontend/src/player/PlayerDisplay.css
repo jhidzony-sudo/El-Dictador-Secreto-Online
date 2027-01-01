@@ -6,8 +6,8 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: flex-end;
-    gap: 6px;
-    padding: 12px 10px;
+    gap: 4px;
+    padding: 4px;
 }
 
 #player-display-container {
@@ -16,6 +16,7 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: flex-end;
+    gap: 2px;
 }
 
 #player-display #player-container {
@@ -33,14 +34,15 @@
 
 #player-display-label {
     display: inline-block;
-    min-height: 1.35em;
+    min-height: 1.15em;
     width: 100%;
-    font-size: clamp(10px, 1.7vmin, 14px);
+    font-size: 0.72rem;
+    line-height: 1.1;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     font-family: var(--headerFont);
     color: var(--accentGold);
-    margin: 0 auto 4px auto;
+    margin: 0 auto 2px auto;
     text-align: center;
     white-space: nowrap;
 }

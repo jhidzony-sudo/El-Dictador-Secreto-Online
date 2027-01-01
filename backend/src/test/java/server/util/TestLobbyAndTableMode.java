@@ -96,11 +96,10 @@ public class TestLobbyAndTableMode {
 
         lobby.startNewGame();
 
-        // Dictator name must be one of the 7 official dictators
-        List<String> validDictators = Arrays.asList(Lobby.DICTATOR_NAMES);
-        assertNotNull(lobby.getDictatorName());
-        assertTrue("Unexpected dictator: " + lobby.getDictatorName(),
-                validDictators.contains(lobby.getDictatorName()));
+        // Dictator name must ALWAYS be Hitler
+        assertEquals("Hitler", lobby.getDictatorName());
+        assertEquals(1, Lobby.DICTATOR_NAMES.length);
+        assertEquals("Hitler", Lobby.DICTATOR_NAMES[0]);
 
         // Filled up to 5 with Latin American bots, all having distinct valid portraits
         assertEquals(5, lobby.game().getPlayerList().size());
@@ -140,10 +139,15 @@ public class TestLobbyAndTableMode {
         // 1. Nomination phase: public view MUST NOT contain any role IDs or hands
         JSONObject publicNom = GameToJSONConverter.convertPublicTable(lobby);
         assertTrue(publicNom.getBoolean("isTableView"));
-        assertEquals(lobby.getDictatorName(), publicNom.getString("dictatorName"));
+        assertEquals("Hitler", publicNom.getString("dictatorName"));
+        assertEquals("CLASSIC", publicNom.getString("gameMode"));
         assertFalse(publicNom.has("presidentChoices"));
+        assertFalse(publicNom.has("presidentChoiceCards"));
         assertFalse(publicNom.has("chancellorChoices"));
+        assertFalse(publicNom.has("chancellorChoiceCards"));
         assertFalse(publicNom.has("peek"));
+        assertFalse(publicNom.has("peekCards"));
+        assertFalse(publicNom.has("auditCards"));
         JSONObject pubPlayers = publicNom.getJSONObject("players");
         for (String name : names) {
             JSONObject pObj = pubPlayers.getJSONObject(name);

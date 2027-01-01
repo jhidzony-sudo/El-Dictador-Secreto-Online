@@ -101,11 +101,17 @@ class RoleAlert extends Component<RoleAlertProps> {
       (role === Role.HITLER && doesHitlerKnowFascists(gameState));
 
     if (!canSeeAllies) {
+      const reasonPrefix =
+        gameState.gameMode === "EPIC"
+          ? "Modo Épico: "
+          : `Partida de ${gameState.playerOrder.length} jugadores: `;
       return (
-        <div className="guide-example-box" style={{ marginTop: "12px", textAlign: "left" }}>
-          <strong>Partida de {gameState.playerOrder.length} jugadores:</strong>{" "}
-          los otros autoritarios saben que tú eres {dictatorName}, pero tú no
-          sabes quiénes son ellos.
+        <div
+          className="guide-example-box"
+          style={{ marginTop: "12px", textAlign: "left" }}
+        >
+          <strong>{reasonPrefix}</strong>los otros autoritarios saben que tú eres{" "}
+          {dictatorName}, pero tú no sabes quiénes son ellos.
         </div>
       );
     }
@@ -157,25 +163,45 @@ class RoleAlert extends Component<RoleAlertProps> {
   }
 
   render() {
+    const gs = this.props.gameState;
     const dictatorName = getMatchDictator(
-      this.props.gameState.playerOrder,
-      this.props.dictatorName || this.props.gameState.dictatorName
+      gs.playerOrder,
+      this.props.dictatorName || gs.dictatorName
     );
+    const minForHitlerWin =
+      typeof gs.minPoliciesForHitlerWin === "number"
+        ? gs.minPoliciesForHitlerWin
+        : gs.gameMode === "EPIC"
+        ? 5
+        : 3;
+    const libToWin =
+      typeof gs.liberalPoliciesToWin === "number"
+        ? gs.liberalPoliciesToWin
+        : gs.gameMode === "EPIC"
+        ? 7
+        : 5;
+    const fasToWin =
+      typeof gs.fascistPoliciesToWin === "number"
+        ? gs.fascistPoliciesToWin
+        : gs.gameMode === "EPIC"
+        ? 8
+        : 6;
+
     let roleText = [
-      "Ganas si eres elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.",
-      "Pierdes si el tablero se llena de leyes democráticas o si eres ejecutado.",
+      `Ganas si eres elegido canciller cuando ya haya ${minForHitlerWin} leyes autoritarias en el tablero, o si se promulgan ${fasToWin} leyes autoritarias.`,
+      `Pierdes si se promulgan ${libToWin} leyes democráticas o si eres ejecutado.`,
       "Intenta ganarte la confianza de los demás y apóyate en los otros autoritarios para abrirte camino hacia el poder.",
     ];
     if (this.props.role === Role.FASCIST) {
       roleText = [
-        `Ganas si ${dictatorName} es elegido canciller una vez que haya 3 leyes autoritarias en el tablero, o si el tablero se llena de leyes autoritarias.`,
-        `Pierdes si el tablero se llena de leyes democráticas o si ${dictatorName} es ejecutado.`,
+        `Ganas si ${dictatorName} es elegido canciller cuando ya haya ${minForHitlerWin} leyes autoritarias, o si se promulgan ${fasToWin} leyes autoritarias.`,
+        `Pierdes si se promulgan ${libToWin} leyes democráticas o si ${dictatorName} es ejecutado.`,
         `Aleja las sospechas de ${dictatorName} y busca maneras de sembrar confusión en la partida.`,
       ];
     } else if (this.props.role === Role.LIBERAL) {
       roleText = [
-        `Ganas si el tablero se llena de leyes democráticas, o si ${dictatorName} es ejecutado.`,
-        `Pierdes si el tablero se llena de leyes autoritarias, o si ${dictatorName} es elegido canciller después de que se aprueben 3 leyes autoritarias.`,
+        `Ganas si se promulgan ${libToWin} leyes democráticas, o si ${dictatorName} es ejecutado.`,
+        `Pierdes si se promulgan ${fasToWin} leyes autoritarias, o si ${dictatorName} es elegido canciller con ${minForHitlerWin} o más leyes autoritarias.`,
         `Mantén los ojos abiertos y observa acciones sospechosas. ¡Descubre a ${dictatorName} y recuerda que cualquiera podría estar mintiendo!`,
       ];
     }

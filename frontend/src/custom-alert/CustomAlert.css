@@ -32,11 +32,11 @@
     position: relative;
     z-index: 122;
     opacity: 1;
-    width: min(92vw, 540px);
-    max-width: 540px;
+    width: min(94vw, 620px);
+    max-width: 620px;
     max-height: 88vh;
     overflow-y: auto;
-    padding: 24px 26px;
+    padding: 22px 24px;
     background: linear-gradient(180deg, var(--bgElevated) 0%, var(--bgSurface) 100%);
     border: 1px solid var(--borderSubtle);
     border-top: 2px solid var(--borderAccent);

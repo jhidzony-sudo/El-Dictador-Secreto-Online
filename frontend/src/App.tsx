@@ -40,6 +40,9 @@ import {
   STATE_PP_EXECUTION,
   STATE_PP_ELECTION,
   STATE_PP_PEEK,
+  STATE_PP_BAN_CHANCELLOR,
+  STATE_PP_BLUE_AUDIT,
+  STATE_PP_BLUE_IMMUNITY,
   PLAYER_IS_ALIVE,
   PARAM_TARGET,
   STATE_FASCIST_VICTORY_ELECTION,
@@ -55,6 +58,7 @@ import {
   PARAM_INVESTIGATION,
   STORAGE_SEEN_GUIDE_KEY,
   MAX_PLAYERS,
+  LIBERAL,
 } from "./constants";
 
 import PlayerDisplay, {
@@ -69,7 +73,10 @@ import ChancellorLegislativePrompt from "./custom-alert/ChancellorLegislativePro
 import VetoPrompt from "./custom-alert/VetoPrompt";
 import ElectionTrackerAlert from "./custom-alert/ElectionTrackerAlert";
 import PolicyEnactedAlert from "./custom-alert/PolicyEnactedAlert";
+import BlueAuditPrompt from "./custom-alert/BlueAuditPrompt";
 import {
+  SelectBanChancellorPrompt,
+  SelectBlueImmunityPrompt,
   SelectExecutionPrompt,
   SelectInvestigationPrompt,
   SelectNominationPrompt,
@@ -78,7 +85,6 @@ import {
 import ButtonPrompt from "./custom-alert/ButtonPrompt";
 import PeekPrompt from "./custom-alert/PeekPrompt";
 import InvestigationAlert from "./custom-alert/InvestigationAlert";
-import Deck from "./board/Deck";
 import PlayerPolicyStatus from "./util/PlayerPolicyStatus";
 
 import VictoryFascistHeader from "./assets/victory-fascist-header.png";
@@ -94,14 +100,21 @@ import HowToPlayModal from "./components/HowToPlayModal";
 import SessionResumeCard from "./components/SessionResumeCard";
 import LocalPlayerSetupModal from "./components/LocalPlayerSetupModal";
 import TableActionDock from "./components/TableActionDock";
+import ActaDrawerModal, {
+  DeclarationBar,
+  DecreeViewerModal,
+} from "./components/ActaDrawerModal";
+import GuidedCoachOverlay from "./components/GuidedCoachOverlay";
 import PinPadModal, {
   TableInvestigationResult,
 } from "./components/PinPadModal";
 
 import {
+  GameMode,
   GameState,
   LobbyState,
   LobbyStatusResponse,
+  PolicyCard,
   PrivateViewPacket,
   Role,
   ServerRequestPayload,
@@ -111,6 +124,7 @@ import {
 } from "./types";
 import {
   clearStoredSession,
+  getCrisisMeta,
   getMatchDictator,
   isVictoryState,
   loadStoredSession,
@@ -143,6 +157,12 @@ const DEFAULT_GAME_STATE: GameState = {
   lastPolicy: "",
   peek: [],
   icon: {},
+  gameMode: "CLASSIC",
+  dictatorName: "Hitler",
+  enactedLiberalPolicies: [],
+  enactedFascistPolicies: [],
+  roundHistory: [],
+  activeCrisis: "NONE",
 };
 
 const COOKIE_NAME = "name";
@@ -161,6 +181,7 @@ type AppState = {
   isFirstVisitGuide: boolean;
 
   // Home form state
+  selectedGameMode: GameMode;
   joinName: string;
   joinLobby: string;
   joinError: string;
@@ -186,6 +207,7 @@ type AppState = {
   lobbyFromURL: boolean;
 
   // Lobby state
+  lobbyGameMode: GameMode;
   usernames: string[];
   icons: { [key: string]: string };
   localPlayers: string[];
@@ -202,6 +224,15 @@ type AppState = {
   showVotes: boolean;
   drawDeckSize: number;
   discardDeckSize: number;
+
+  // Epic UX modals & interactive guide
+  guidedMode: boolean;
+  guidedMatchKey: string;
+  showActaModal: boolean;
+  actaInitialTab: "gaceta" | "acta";
+  viewingDecree: PolicyCard | null;
+  showCrisisModal: boolean;
+  remoteDeclaredClaim: string | null;
 
   // Table Mode PIN privacy state
   pinModalOpen: boolean;
@@ -231,6 +262,7 @@ const defaultAppState: AppState = {
   showGuide: false,
   isFirstVisitGuide: false,
 
+  selectedGameMode: "CLASSIC",
   joinName: "",
   joinLobby: "",
   joinError: "",
@@ -253,6 +285,7 @@ const defaultAppState: AppState = {
   lobby: "",
   lobbyFromURL: false,
 
+  lobbyGameMode: "CLASSIC",
   usernames: [],
   icons: {},
   localPlayers: [],
@@ -268,6 +301,14 @@ const defaultAppState: AppState = {
   showVotes: false,
   drawDeckSize: 17,
   discardDeckSize: 0,
+
+  guidedMode: false,
+  guidedMatchKey: "",
+  showActaModal: false,
+  actaInitialTab: "gaceta",
+  viewingDecree: null,
+  showCrisisModal: false,
+  remoteDeclaredClaim: null,
 
   pinModalOpen: false,
   pinTarget: "",
@@ -463,8 +504,13 @@ class App extends Component<{}, AppState> {
 
   /////////// Server Communication
 
-  async tryCreateTableLobby(): Promise<Response> {
-    return fetch(SERVER_ADDRESS_HTTP + NEW_LOBBY + "?format=json");
+  async tryCreateTableLobby(mode: GameMode): Promise<Response> {
+    return fetch(
+      SERVER_ADDRESS_HTTP +
+        NEW_LOBBY +
+        "?format=json&mode=" +
+        encodeURIComponent(mode)
+    );
   }
 
   async tryLogin(name: string, lobby: string, token?: string) {
@@ -698,6 +744,8 @@ class App extends Component<{}, AppState> {
           typeof message.sessionToken === "string"
             ? message.sessionToken
             : this.state.sessionToken;
+        const lobbyGameMode: GameMode =
+          message.gameMode === "EPIC" ? "EPIC" : "CLASSIC";
 
         if (isTable && this.state.tableToken) {
           saveStoredSession({
@@ -725,6 +773,7 @@ class App extends Component<{}, AppState> {
         this.setState(
           {
             isTableMode: isTable,
+            lobbyGameMode,
             usernames,
             icons,
             localPlayers,
@@ -773,6 +822,16 @@ class App extends Component<{}, AppState> {
           typeof message.sessionToken === "string"
             ? message.sessionToken
             : this.state.sessionToken;
+        const incomingMode: GameMode =
+          message.gameMode === "EPIC"
+            ? "EPIC"
+            : message.gameMode === "CLASSIC"
+            ? "CLASSIC"
+            : this.state.lobbyGameMode;
+
+        const enteringNewGame =
+          this.state.page !== PAGE.GAME ||
+          this.state.gameState.state === LobbyState.SETUP;
 
         if (isTable && this.state.tableToken) {
           saveStoredSession({
@@ -795,10 +854,12 @@ class App extends Component<{}, AppState> {
           this.onGameStateChanged(message);
         }
 
+        const nextMatchKey = `${this.state.lobby}-${Date.now()}`;
         const victory = isVictoryState(message.state);
         if (victory) {
-          this.setState({
+          this.setState((prev) => ({
             isTableMode: isTable,
+            lobbyGameMode: incomingMode,
             localPlayers,
             disconnectedPlayers,
             expiresAt,
@@ -810,10 +871,19 @@ class App extends Component<{}, AppState> {
             privateView: null,
             tableInvestigationResult: null,
             pinUnlocking: false,
-          });
+            guidedMode: enteringNewGame
+              ? incomingMode === "EPIC"
+              : prev.guidedMode,
+            guidedMatchKey: enteringNewGame ? nextMatchKey : prev.guidedMatchKey,
+            remoteDeclaredClaim:
+              message.state !== LobbyState.POST_LEGISLATIVE
+                ? null
+                : prev.remoteDeclaredClaim,
+          }));
         } else {
-          this.setState({
+          this.setState((prev) => ({
             isTableMode: isTable,
+            lobbyGameMode: incomingMode,
             localPlayers,
             disconnectedPlayers,
             expiresAt,
@@ -821,7 +891,15 @@ class App extends Component<{}, AppState> {
             gameState: message,
             page: PAGE.GAME,
             showAddLocalModal: false,
-          });
+            guidedMode: enteringNewGame
+              ? incomingMode === "EPIC"
+              : prev.guidedMode,
+            guidedMatchKey: enteringNewGame ? nextMatchKey : prev.guidedMatchKey,
+            remoteDeclaredClaim:
+              message.state !== LobbyState.POST_LEGISLATIVE
+                ? null
+                : prev.remoteDeclaredClaim,
+          }));
         }
         break;
       }
@@ -946,18 +1024,48 @@ class App extends Component<{}, AppState> {
         privateView: null,
         awaitingTableInvestigation: true,
       });
-    } else {
-      this.setState({
-        privateView: null,
-        tableInvestigationResult: null,
-        awaitingTableInvestigation: false,
-        pinModalOpen: false,
-        pinTarget: "",
-        pinError: "",
-        pinUnlocking: false,
-      });
-      this.sendWSCommand({ command: WSCommandType.LOCK_TABLE });
+      return;
     }
+
+    // Keep table unlocked when President declares during POST_LEGISLATIVE (still needs END_TERM)
+    if (
+      request.command === WSCommandType.REGISTER_DECLARATION &&
+      pv.target === pv.gameState.president
+    ) {
+      this.showSnackBar("Declaración registrada en el Libro de Actas.");
+      return;
+    }
+
+    // Keep table unlocked on 1st of 2 president discards during EMERGENCY_DRAW (4 -> 3 cards)
+    if (request.command === WSCommandType.REGISTER_PRESIDENT_CHOICE) {
+      const cardsLen =
+        (pv.gameState.presidentChoiceCards &&
+          pv.gameState.presidentChoiceCards.length) ||
+        (pv.presidentChoiceCards && pv.presidentChoiceCards.length) ||
+        (pv.gameState.presidentChoices &&
+          pv.gameState.presidentChoices.length) ||
+        3;
+      const discardsLeft =
+        typeof pv.gameState.presidentDiscardsRemaining === "number"
+          ? pv.gameState.presidentDiscardsRemaining
+          : typeof pv.presidentDiscardsRemaining === "number"
+          ? pv.presidentDiscardsRemaining
+          : Math.max(1, cardsLen - 2);
+      if (discardsLeft > 1) {
+        return;
+      }
+    }
+
+    this.setState({
+      privateView: null,
+      tableInvestigationResult: null,
+      awaitingTableInvestigation: false,
+      pinModalOpen: false,
+      pinTarget: "",
+      pinError: "",
+      pinUnlocking: false,
+    });
+    this.sendWSCommand({ command: WSCommandType.LOCK_TABLE });
   }
 
   handleSubmitPin(target: string, pin: string) {
@@ -1001,28 +1109,108 @@ class App extends Component<{}, AppState> {
     });
   }
 
-  /////////// Top Bar Helper
+  /////////// Top Bar & Mode Picker Helpers
+
+  renderModePicker(
+    currentMode: GameMode,
+    onSelect: (mode: GameMode) => void,
+    readOnly = false
+  ) {
+    return (
+      <div className="mode-picker" role="radiogroup" aria-label="Modo de juego">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={currentMode === "CLASSIC"}
+          disabled={readOnly}
+          className={
+            "mode-option" + (currentMode === "CLASSIC" ? " active" : "")
+          }
+          onClick={() => !readOnly && onSelect("CLASSIC")}
+        >
+          <strong>Clásico</strong>
+          <span>5 Azules / 6 Rojas · ~15–25 min</span>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={currentMode === "EPIC"}
+          disabled={readOnly}
+          className={"mode-option" + (currentMode === "EPIC" ? " active" : "")}
+          onClick={() => !readOnly && onSelect("EPIC")}
+        >
+          <strong>Épico: Conspiración</strong>
+          <span>
+            7 Azules / 8 Rojas · Poderes azules y rojos en 5+ jug. · Crisis ·
+            Actas · ~35–55 min
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   renderTopBar() {
-    const showLobbyCode =
-      this.state.page === PAGE.LOBBY || this.state.page === PAGE.GAME;
-    const showDictator = this.state.page === PAGE.GAME;
-    const dictatorName = showDictator
+    const isGame = this.state.page === PAGE.GAME;
+    const isLobby = this.state.page === PAGE.LOBBY;
+    const showLobbyCode = isLobby || isGame;
+    const activeMode: GameMode = isGame
+      ? this.state.gameState.gameMode || this.state.lobbyGameMode
+      : this.state.lobbyGameMode;
+    const dictatorName = isGame
       ? getMatchDictator(
           this.state.gameState.playerOrder,
           this.state.gameState.dictatorName
         )
       : "";
+    const contradictionCount = (this.state.gameState.roundHistory || []).filter(
+      (r) => r.contradiction
+    ).length;
 
     return (
       <header className="app-topbar">
         <div className="topbar-brand">EL DICTADOR SECRETO</div>
         <div className="topbar-pills">
-          {showDictator && (
+          {(isLobby || isGame) && (
+            <span
+              className={
+                "mode-badge " + (activeMode === "EPIC" ? "epic" : "classic")
+              }
+            >
+              {activeMode === "EPIC" ? "Épico" : "Clásico"}
+            </span>
+          )}
+          {isGame && (
             <span className="dictator-pill">Dictador: {dictatorName}</span>
           )}
           {showLobbyCode && this.state.lobby && (
             <span className="code-pill">Sala: {this.state.lobby}</span>
+          )}
+          {isGame && (
+            <>
+              <button
+                type="button"
+                className="topbar-btn"
+                onClick={() =>
+                  this.setState({
+                    showActaModal: true,
+                    actaInitialTab: contradictionCount > 0 ? "acta" : "gaceta",
+                  })
+                }
+              >
+                📜 Acta{contradictionCount > 0 ? " ⚠️" : ""}
+              </button>
+              <button
+                type="button"
+                className={
+                  "topbar-btn" + (this.state.guidedMode ? " guide-active" : "")
+                }
+                onClick={() =>
+                  this.setState((prev) => ({ guidedMode: !prev.guidedMode }))
+                }
+              >
+                🧭 Guía: {this.state.guidedMode ? "ON" : "OFF"}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -1030,8 +1218,9 @@ class App extends Component<{}, AppState> {
             onClick={() =>
               this.setState({ showGuide: true, isFirstVisitGuide: false })
             }
+            aria-label="Cómo jugar"
           >
-            ? Cómo jugar
+            {isGame ? "?" : "? Cómo jugar"}
           </button>
         </div>
       </header>
@@ -1112,10 +1301,11 @@ class App extends Component<{}, AppState> {
     if (!this.shouldCreateTableButtonBeEnabled()) return;
     const hostName = this.state.createLobbyName.trim();
     const hostPin = this.state.hostPin;
+    const chosenMode = this.state.selectedGameMode;
 
     this.setState({ createLobbyError: "Creando mesa...", creatingLobby: true });
 
-    this.tryCreateTableLobby()
+    this.tryCreateTableLobby(chosenMode)
       .then(async (response) => {
         if (!response.ok) {
           throw new Error("Server error creating lobby");
@@ -1124,6 +1314,8 @@ class App extends Component<{}, AppState> {
         const lobbyCode: string = data.lobby;
         const tableToken: string = data.tableToken;
         const expiresAt: number = data.expiresAt || Date.now() + 15 * 60 * 1000;
+        const serverMode: GameMode =
+          data.gameMode === "EPIC" ? "EPIC" : chosenMode;
 
         if (!lobbyCode || !tableToken) {
           throw new Error("Invalid new-lobby JSON response");
@@ -1137,6 +1329,7 @@ class App extends Component<{}, AppState> {
         }
         Cookies.set(COOKIE_LOBBY, lobbyCode);
 
+        this.setState({ lobbyGameMode: serverMode });
         this.openTableWebSocket(lobbyCode, tableToken, expiresAt);
       })
       .catch(() => {
@@ -1191,12 +1384,20 @@ class App extends Component<{}, AppState> {
 
             {homeTab === "create" ? (
               <div>
-                <p style={{ marginTop: 0, opacity: 0.85, fontSize: "0.94rem" }}>
-                  Coloca este dispositivo en el centro de la mesa. Todos verán
-                  el tablero público y cada jugador sin celular usará su propio{" "}
-                  <strong>PIN de 4 dígitos</strong>; quienes tengan celular se
-                  unen con el código QR.
+                <p style={{ marginTop: 0, opacity: 0.85, fontSize: "0.92rem" }}>
+                  Coloca este dispositivo en el centro de la mesa. Cada jugador
+                  sin celular usa su <strong>PIN de 4 dígitos</strong>; quienes
+                  tengan celular escanean el QR.
                 </p>
+
+                <div className="form-group">
+                  <label>Modo de partida</label>
+                  {this.renderModePicker(
+                    this.state.selectedGameMode,
+                    (mode) => this.setState({ selectedGameMode: mode }),
+                    false
+                  )}
+                </div>
 
                 <label className="toggle-row">
                   <input
@@ -1496,6 +1697,7 @@ class App extends Component<{}, AppState> {
   renderLobbyPage() {
     const {
       isTableMode,
+      lobbyGameMode,
       usernames,
       icons,
       localPlayers,
@@ -1521,14 +1723,18 @@ class App extends Component<{}, AppState> {
           open={this.state.showAddLocalModal}
           existingNames={usernames}
           playerToIcon={icons}
-          onAddPlayer={(playerName, pin, icon) => {
+          onAddPlayer={(playerName, pin, icon, keepOpen) => {
             this.sendWSCommand({
               command: WSCommandType.ADD_LOCAL_PLAYER,
               target: playerName,
               pin,
               icon,
             });
-            this.setState({ showAddLocalModal: false });
+            if (!keepOpen) {
+              this.setState({ showAddLocalModal: false });
+            } else {
+              this.showSnackBar(`Jugador "${playerName}" agregado.`);
+            }
           }}
           onClose={() => this.setState({ showAddLocalModal: false })}
         />
@@ -1564,8 +1770,25 @@ class App extends Component<{}, AppState> {
               </div>
             </section>
 
-            {/* Right: Players list + table controls */}
+            {/* Right: Mode picker + Players list + table controls */}
             <section className="lobby-players-card">
+              <div className="form-group" style={{ marginBottom: "8px" }}>
+                <label>
+                  Modo de partida {isVIP ? "(toca para cambiar)" : ""}
+                </label>
+                {this.renderModePicker(
+                  lobbyGameMode,
+                  (mode) => {
+                    this.setState({ lobbyGameMode: mode });
+                    this.sendWSCommand({
+                      command: WSCommandType.SET_GAME_MODE,
+                      mode,
+                    });
+                  },
+                  !isVIP
+                )}
+              </div>
+
               <div
                 style={{
                   display: "flex",
@@ -1573,7 +1796,7 @@ class App extends Component<{}, AppState> {
                   alignItems: "center",
                   flexWrap: "wrap",
                   gap: "10px",
-                  marginBottom: "14px",
+                  marginBottom: "10px",
                 }}
               >
                 <h2 style={{ margin: 0 }}>
@@ -1769,6 +1992,33 @@ class App extends Component<{}, AppState> {
   /////////// Game Page & State Transitions
 
   showExecutionResults(name: string, newState: GameState): void {
+    if (newState.lastExecutionBlocked) {
+      const isTarget = Boolean(name && name === newState.targetUser);
+      this.queueAlert(
+        <ButtonPrompt
+          label={"🛡️ EJECUCIÓN BLOQUEADA POR ESCUDO"}
+          footerText={
+            isTarget
+              ? "¡Sobreviviste! Tu Escudo Constitucional bloqueó el disparo y el escudo se ha consumido."
+              : `${newState.targetUser} estaba protegido por el Escudo Constitucional: sobrevivió al disparo y el escudo se ha consumido.`
+          }
+          buttonOnClick={this.hideAlertAndFinish}
+          buttonText={"ENTENDIDO"}
+        >
+          <PlayerDisplay
+            user={name}
+            gameState={newState}
+            showRoles={false}
+            showLabels={false}
+            playerDisabledFilter={DISABLE_NONE}
+            players={[newState.targetUser!]}
+          />
+        </ButtonPrompt>,
+        false
+      );
+      return;
+    }
+
     if (name && name === newState.targetUser) {
       this.queueAlert(
         <ButtonPrompt
@@ -1832,6 +2082,9 @@ class App extends Component<{}, AppState> {
       LobbyState.PP_EXECUTION,
       LobbyState.PP_ELECTION,
       LobbyState.PP_PEEK,
+      LobbyState.PP_BAN_CHANCELLOR,
+      LobbyState.PP_BLUE_AUDIT,
+      LobbyState.PP_BLUE_IMMUNITY,
       LobbyState.FASCIST_VICTORY_POLICY,
       LobbyState.LIBERAL_VICTORY_POLICY,
     ];
@@ -1861,10 +2114,21 @@ class App extends Component<{}, AppState> {
         newState.fascistPolicies !== oldState.fascistPolicies;
 
       if (liberalChanged || fascistChanged) {
+        const latestRec =
+          newState.roundHistory && newState.roundHistory.length > 0
+            ? newState.roundHistory[newState.roundHistory.length - 1]
+            : undefined;
+        const byChaos = Boolean(
+          (latestRec && latestRec.byChaos) ||
+            (newState.electionTracker === 0 &&
+              newState.electionTrackerAdvanced)
+        );
         this.queueAlert(
           <PolicyEnactedAlert
             hideAlert={this.hideAlertAndFinish}
             policyType={newState.lastPolicy}
+            policyCard={newState.lastPolicyCard || null}
+            byChaos={byChaos}
           />,
           false
         );
@@ -1955,20 +2219,37 @@ class App extends Component<{}, AppState> {
           }
           this.queueEventUpdate("SESIÓN LEGISLATIVA");
           this.queueStatusMessage(
-            `Esperando a que ${newState.president} descarte una ley.`
+            newState.activeCrisis === "EMERGENCY_DRAW"
+              ? `⚡ Debate de Emergencia: ${newState.president} descarta 2 de 4 leyes.`
+              : `Esperando a que ${newState.president} descarte una ley.`
           );
 
           if (isPresident && newState.presidentChoices) {
             this.queueAlert(
               <PresidentLegislativePrompt
                 policyOptions={newState.presidentChoices}
+                policyCards={newState.presidentChoiceCards}
+                discardsRemaining={newState.presidentDiscardsRemaining}
+                activeCrisis={newState.activeCrisis}
                 sendWSCommand={this.sendWSCommand}
               />
             );
           }
           break;
 
-        case STATE_LEGISLATIVE_CHANCELLOR:
+        case STATE_LEGISLATIVE_CHANCELLOR: {
+          const vetoThreshold =
+            typeof newState.vetoUnlockThreshold === "number"
+              ? newState.vetoUnlockThreshold
+              : newState.gameMode === "EPIC"
+              ? 6
+              : 5;
+          const canVeto =
+            typeof newState.canVeto === "boolean"
+              ? newState.canVeto
+              : newState.fascistPolicies >= vetoThreshold &&
+                !newState.vetoOccurred;
+
           this.queueStatusMessage(
             `Esperando a que ${newState.chancellor} promulgue una ley.`
           );
@@ -1976,16 +2257,17 @@ class App extends Component<{}, AppState> {
             this.queueAlert(
               <ChancellorLegislativePrompt
                 fascistPolicies={newState.fascistPolicies}
+                vetoUnlockThreshold={vetoThreshold}
                 showError={(message: string) => this.showSnackBar(message)}
                 policyOptions={newState.chancellorChoices}
+                policyCards={newState.chancellorChoiceCards}
                 sendWSCommand={this.sendWSCommand}
-                enableVeto={
-                  newState.fascistPolicies === 5 && !newState.vetoOccurred
-                }
+                enableVeto={canVeto}
               />
             );
           }
           break;
+        }
 
         case STATE_LEGISLATIVE_PRESIDENT_VETO:
           this.queueStatusMessage(
@@ -2008,6 +2290,7 @@ class App extends Component<{}, AppState> {
             this.queueAlert(
               <PeekPrompt
                 policies={newState.peek}
+                policyCards={newState.peekCards}
                 sendWSCommand={this.sendWSCommand}
               />,
               true
@@ -2028,6 +2311,49 @@ class App extends Component<{}, AppState> {
           } else {
             this.queueStatusMessage(
               `Elección especial: ${newState.president} está eligiendo al próximo Presidente.`
+            );
+          }
+          break;
+
+        case STATE_PP_BAN_CHANCELLOR:
+          this.queueEventUpdate("INHABILITAR CANCILLER");
+          if (isPresident) {
+            this.queueAlert(
+              SelectBanChancellorPrompt(name, newState, this.sendWSCommand)
+            );
+          } else {
+            this.queueStatusMessage(
+              `Inhabilitar Canciller: ${newState.president} elige a quién bloquear la próxima ronda.`
+            );
+          }
+          break;
+
+        case STATE_PP_BLUE_AUDIT:
+          this.queueEventUpdate("PODER AZUL · AUDITORÍA");
+          if (isPresident && newState.auditCards) {
+            this.queueAlert(
+              <BlueAuditPrompt
+                auditCards={newState.auditCards}
+                sendWSCommand={this.sendWSCommand}
+              />,
+              true
+            );
+          } else {
+            this.queueStatusMessage(
+              `Auditoría Pública: ${newState.president} revisa las próximas 2 leyes del mazo.`
+            );
+          }
+          break;
+
+        case STATE_PP_BLUE_IMMUNITY:
+          this.queueEventUpdate("PODER AZUL · ESCUDO");
+          if (isPresident) {
+            this.queueAlert(
+              SelectBlueImmunityPrompt(name, newState, this.sendWSCommand)
+            );
+          } else {
+            this.queueStatusMessage(
+              `Escudo Constitucional: ${newState.president} elige a quién proteger contra ejecuciones.`
             );
           }
           break;
@@ -2092,6 +2418,46 @@ class App extends Component<{}, AppState> {
                 this.showExecutionResults(name, newState);
               }
               break;
+            case STATE_PP_BAN_CHANCELLOR:
+              if (!isInitialHydration && newState.targetUser) {
+                this.queueAlert(
+                  <ButtonPrompt
+                    label={"🚫 CANCILLER INHABILITADO"}
+                    footerText={`${newState.president} inhabilitó a ${newState.targetUser}: no podrá ser nominado como Canciller en la próxima ronda.`}
+                    buttonText={"ENTENDIDO"}
+                    buttonOnClick={this.hideAlertAndFinish}
+                  >
+                    <PlayerDisplay
+                      user={name}
+                      gameState={newState}
+                      showLabels={false}
+                      players={[newState.targetUser]}
+                    />
+                  </ButtonPrompt>,
+                  false
+                );
+              }
+              break;
+            case STATE_PP_BLUE_IMMUNITY:
+              if (!isInitialHydration && newState.targetUser) {
+                this.queueAlert(
+                  <ButtonPrompt
+                    label={"🛡️ ESCUDO CONSTITUCIONAL"}
+                    footerText={`${newState.president} otorgó el Escudo Constitucional a ${newState.targetUser}: sobrevivirá al próximo intento de ejecución.`}
+                    buttonText={"ENTENDIDO"}
+                    buttonOnClick={this.hideAlertAndFinish}
+                  >
+                    <PlayerDisplay
+                      user={name}
+                      gameState={newState}
+                      showLabels={false}
+                      players={[newState.targetUser]}
+                    />
+                  </ButtonPrompt>,
+                  false
+                );
+              }
+              break;
             case STATE_PP_INVESTIGATE:
               if (!isPresident && !isTable && !isInitialHydration) {
                 const isTarget = newState.targetUser === name;
@@ -2116,6 +2482,7 @@ class App extends Component<{}, AppState> {
                 );
               }
               break;
+            case STATE_PP_BLUE_AUDIT:
             case STATE_PP_PEEK:
             default:
           }
@@ -2123,6 +2490,8 @@ class App extends Component<{}, AppState> {
           this.queueStatusMessage(
             newState.lastState === STATE_PP_INVESTIGATE && isTable
               ? `${newState.targetUser} fue investigado por ${newState.president}. Esperando fin de mandato.`
+              : newState.lastState === STATE_PP_BLUE_AUDIT
+              ? `${newState.president} completó la Auditoría Pública. Esperando fin de mandato.`
               : `Esperando a que ${newState.president} termine su mandato.`
           );
           break;
@@ -2171,6 +2540,12 @@ class App extends Component<{}, AppState> {
             newState.playerOrder,
             newState.dictatorName
           );
+          const fasGoal =
+            newState.fascistPoliciesToWin ||
+            (newState.gameMode === "EPIC" ? 8 : 6);
+          const libGoal =
+            newState.liberalPoliciesToWin ||
+            (newState.gameMode === "EPIC" ? 7 : 5);
 
           if (fascistVictoryElection || fascistVictoryPolicy) {
             players = fascistPlayers.concat(liberalPlayers);
@@ -2178,7 +2553,7 @@ class App extends Component<{}, AppState> {
             headerAlt = "Victoria de los Autoritarios, con ícono de calavera.";
             messageClass = "highlight";
             if (fascistVictoryPolicy) {
-              victoryMessage = "¡Los autoritarios promulgaron seis leyes!";
+              victoryMessage = `¡Los autoritarios promulgaron ${fasGoal} leyes!`;
             } else if (fascistVictoryElection) {
               victoryMessage = `¡Los autoritarios eligieron a ${dictatorName} como canciller!`;
             }
@@ -2188,7 +2563,7 @@ class App extends Component<{}, AppState> {
             headerAlt = "Victoria de los Demócratas, con ícono de paloma.";
             messageClass = "highlight-blue";
             if (liberalVictoryPolicy) {
-              victoryMessage = "¡Los demócratas promulgaron cinco leyes!";
+              victoryMessage = `¡Los demócratas promulgaron ${libGoal} leyes!`;
             } else if (liberalVictoryExecution) {
               victoryMessage = `¡Los demócratas ejecutaron a ${dictatorName}!`;
             }
@@ -2227,6 +2602,9 @@ class App extends Component<{}, AppState> {
                       electionTracker: 0,
                       drawDeckSize: 17,
                       discardDeckSize: 0,
+                      showActaModal: false,
+                      viewingDecree: null,
+                      showCrisisModal: false,
                     });
                     if (this.state.isTableMode) {
                       this.openTableWebSocket(
@@ -2266,6 +2644,24 @@ class App extends Component<{}, AppState> {
         default:
           break;
       }
+    } else if (
+      isPresident &&
+      newState.state === STATE_LEGISLATIVE_PRESIDENT &&
+      newState.presidentChoices &&
+      newState.presidentChoices.length > 0 &&
+      (oldState.presidentChoices?.length || 0) !==
+        newState.presidentChoices.length
+    ) {
+      // Second discard in EMERGENCY_DRAW (4 -> 3 cards) for remote President
+      this.queueAlert(
+        <PresidentLegislativePrompt
+          policyOptions={newState.presidentChoices}
+          policyCards={newState.presidentChoiceCards}
+          discardsRemaining={newState.presidentDiscardsRemaining}
+          activeCrisis={newState.activeCrisis}
+          sendWSCommand={this.sendWSCommand}
+        />
+      );
     } else if (
       isTable &&
       newState.state === STATE_CHANCELLOR_NOMINATION &&
@@ -2405,14 +2801,125 @@ class App extends Component<{}, AppState> {
     });
   }
 
+  renderCrisisModal() {
+    const { showCrisisModal, gameState } = this.state;
+    const crisisMeta = getCrisisMeta(gameState.activeCrisis);
+    if (!showCrisisModal || !crisisMeta) {
+      return null;
+    }
+    const leaked =
+      gameState.activeCrisis === "PRESS_LEAK" ? gameState.leakedTopPolicy : null;
+
+    return (
+      <div
+        className="privacy-curtain"
+        role="dialog"
+        aria-modal="true"
+        aria-label={crisisMeta.shortLabel}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            this.setState({ showCrisisModal: false });
+          }
+        }}
+      >
+        <div className="decree-viewer-modal">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "10px",
+            }}
+          >
+            <span className="crisis-pill">
+              {crisisMeta.icon} {crisisMeta.shortLabel}
+            </span>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => this.setState({ showCrisisModal: false })}
+              aria-label="Cerrar crisis"
+            >
+              ✕
+            </button>
+          </div>
+          <h3 style={{ margin: "4px 0" }}>{crisisMeta.name}</h3>
+          <p style={{ opacity: 0.88, fontSize: "0.9rem", lineHeight: 1.5 }}>
+            {crisisMeta.description}
+          </p>
+
+          {leaked && (
+            <div
+              className={
+                "law-card " + (leaked.type === LIBERAL ? "liberal" : "fascist")
+              }
+              style={{ maxWidth: "100%" }}
+            >
+              <div className="law-card-badge">
+                CIMA DEL MAZO ·{" "}
+                {leaked.type === LIBERAL
+                  ? "🕊️ LEY DEMOCRÁTICA"
+                  : "☠️ LEY AUTORITARIA"}
+              </div>
+              <div className="law-card-title">{leaked.title}</div>
+              {leaked.description && (
+                <p className="law-decree-text">{leaked.description}</p>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ width: "100%" }}
+            onClick={() => this.setState({ showCrisisModal: false })}
+          >
+            Entendido
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   renderGamePage() {
     const { isTableMode, gameState, localPlayers } = this.state;
     const isTableView = Boolean(isTableMode || gameState.isTableView);
     const pendingLocalActions = gameState.pendingLocalActions || {};
     const gameFinished = isVictoryState(gameState.state);
+    const activeMode: GameMode = gameState.gameMode || this.state.lobbyGameMode;
+    const crisisMeta = getCrisisMeta(gameState.activeCrisis);
+    const roundHistory = gameState.roundHistory || [];
+    const contradictionCount = roundHistory.filter((r) => r.contradiction).length;
+    const latestRecord =
+      roundHistory.length > 0
+        ? roundHistory[roundHistory.length - 1]
+        : undefined;
+
+    const showRemoteEndTerm =
+      !isTableView &&
+      gameState[PARAM_STATE] === STATE_POST_LEGISLATIVE &&
+      this.state.name === gameState[PARAM_PRESIDENT];
+
+    const showRemoteDeclareBar =
+      !isTableView &&
+      gameState.state === LobbyState.POST_LEGISLATIVE &&
+      Boolean(gameState.canDeclare) &&
+      (this.state.name === gameState.president ||
+        this.state.name === gameState.chancellor);
+
+    const coachBlocked = Boolean(
+      this.state.pinModalOpen ||
+        this.state.showGuide ||
+        this.state.showActaModal ||
+        this.state.viewingDecree ||
+        this.state.showCrisisModal
+    );
 
     return (
-      <div className="app-shell App" style={{ textAlign: "center" }}>
+      <div
+        className="app-shell App game-page-root"
+        style={{ textAlign: "center" }}
+      >
         {this.renderTopBar()}
 
         <CustomAlert show={this.state.showAlert}>
@@ -2449,8 +2956,34 @@ class App extends Component<{}, AppState> {
           />
         )}
 
+        <ActaDrawerModal
+          open={this.state.showActaModal}
+          initialTab={this.state.actaInitialTab}
+          enactedLiberalPolicies={gameState.enactedLiberalPolicies || []}
+          enactedFascistPolicies={gameState.enactedFascistPolicies || []}
+          roundHistory={roundHistory}
+          activeCrisis={gameState.activeCrisis}
+          leakedTopPolicy={gameState.leakedTopPolicy}
+          onClose={() => this.setState({ showActaModal: false })}
+        />
+
+        <DecreeViewerModal
+          card={this.state.viewingDecree}
+          onClose={() => this.setState({ viewingDecree: null })}
+        />
+
+        {this.renderCrisisModal()}
+
+        <GuidedCoachOverlay
+          enabled={this.state.guidedMode}
+          blockedByModal={coachBlocked}
+          gameState={gameState}
+          matchKey={this.state.guidedMatchKey}
+          onDisableGuide={() => this.setState({ guidedMode: false })}
+        />
+
         <main className="game-shell">
-          <div style={{ backgroundColor: "var(--backgroundDark)" }}>
+          <section className="players-band" aria-label="Jugadores en mesa">
             <PlayerDisplay
               gameState={gameState}
               user={isTableView ? "" : this.state.name}
@@ -2458,60 +2991,128 @@ class App extends Component<{}, AppState> {
               showBusy={this.state.allAnimationsFinished}
               playerDisabledFilter={DISABLE_EXECUTED_PLAYERS}
             />
+          </section>
+
+          <div className="status-ribbon">
+            <StatusBar>{this.state.statusBarText}</StatusBar>
+
+            {crisisMeta && (
+              <button
+                type="button"
+                className="crisis-pill"
+                onClick={() => this.setState({ showCrisisModal: true })}
+                title="Toca para ver detalles de la crisis"
+              >
+                {crisisMeta.icon} {crisisMeta.shortLabel}
+              </button>
+            )}
+
+            {showRemoteEndTerm && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  this.sendWSCommand({ command: WSCommandType.END_TERM });
+                }}
+              >
+                TERMINAR MANDATO
+              </button>
+            )}
           </div>
 
-          <StatusBar>{this.state.statusBarText}</StatusBar>
-
-          <div className="board-section">
-            <div
-              id={"Board Layout"}
-              style={{
-                alignItems: "center",
-                display: "flex",
-                flexDirection: "column",
-                margin: "10px auto",
+          {showRemoteDeclareBar && (
+            <DeclarationBar
+              roleInGov={
+                this.state.name === gameState.president
+                  ? "PRESIDENT"
+                  : "CHANCELLOR"
+              }
+              presidentDrawSize={
+                (latestRecord && latestRecord.presidentDrawSize) ||
+                (gameState.activeCrisis === "EMERGENCY_DRAW" ? 4 : 3)
+              }
+              selectedClaim={
+                this.state.remoteDeclaredClaim ||
+                (this.state.name === gameState.president
+                  ? latestRecord?.presidentClaim
+                  : latestRecord?.chancellorClaim)
+              }
+              onDeclare={(claim) => {
+                this.setState({ remoteDeclaredClaim: claim });
+                this.sendWSCommand({
+                  command: WSCommandType.REGISTER_DECLARATION,
+                  claim,
+                });
+                this.showSnackBar("Declaración registrada en el Libro de Actas.");
               }}
-            >
-              <div className="controls-strip">
-                <Deck cardCount={this.state.drawDeckSize} deckType={"DRAW"} />
+            />
+          )}
 
-                <div style={{ margin: "auto auto" }}>
-                  {!isTableView && (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      disabled={
-                        gameState[PARAM_STATE] !== STATE_POST_LEGISLATIVE ||
-                        this.state.name !== gameState[PARAM_PRESIDENT]
-                      }
-                      onClick={() => {
-                        this.sendWSCommand({ command: WSCommandType.END_TERM });
-                      }}
-                    >
-                      TERMINAR MANDATO
-                    </button>
-                  )}
-
-                  <PlayerPolicyStatus
-                    numFascistPolicies={this.state.fascistPolicies}
-                    numLiberalPolicies={this.state.liberalPolicies}
-                    playerCount={gameState.playerOrder.length}
-                  />
-                </div>
-
-                <Deck
-                  cardCount={this.state.discardDeckSize}
-                  deckType={"DISCARD"}
-                />
-              </div>
-
+          <div className="tabletop-workspace">
+            <div className="tabletop-main">
               <Board
+                gameMode={activeMode}
                 numPlayers={gameState.playerOrder.length}
                 numFascistPolicies={this.state.fascistPolicies}
                 numLiberalPolicies={this.state.liberalPolicies}
+                liberalPoliciesToWin={gameState.liberalPoliciesToWin}
+                fascistPoliciesToWin={gameState.fascistPoliciesToWin}
+                minPoliciesForHitlerWin={gameState.minPoliciesForHitlerWin}
+                vetoUnlockThreshold={gameState.vetoUnlockThreshold}
+                enactedLiberalPolicies={gameState.enactedLiberalPolicies}
+                enactedFascistPolicies={gameState.enactedFascistPolicies}
                 electionTracker={this.state.electionTracker}
+                onSelectEnactedPolicy={(card: PolicyCard) =>
+                  this.setState({ viewingDecree: card })
+                }
               />
             </div>
+
+            <aside className="tabletop-side" aria-label="Mazos y resumen">
+              <div className="compact-decks">
+                <div
+                  className="compact-deck-pill"
+                  title="Cartas en el mazo de robo"
+                >
+                  <span>🃏 Mazo</span>
+                  <strong>{this.state.drawDeckSize}</strong>
+                </div>
+                <div
+                  className="compact-deck-pill"
+                  title="Cartas en el descarte"
+                >
+                  <span>🗂️ Descarte</span>
+                  <strong>{this.state.discardDeckSize}</strong>
+                </div>
+              </div>
+
+              <PlayerPolicyStatus
+                numFascistPolicies={this.state.fascistPolicies}
+                numLiberalPolicies={this.state.liberalPolicies}
+                playerCount={gameState.playerOrder.length}
+                totalLiberalCards={activeMode === "EPIC" ? 9 : 6}
+                totalFascistCards={activeMode === "EPIC" ? 15 : 11}
+              />
+
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  this.setState({
+                    showActaModal: true,
+                    actaInitialTab:
+                      contradictionCount > 0 ? "acta" : "gaceta",
+                  })
+                }
+              >
+                📜 Gaceta y Acta
+                {contradictionCount > 0 && (
+                  <span className="acta-contradiction">
+                    ⚠️ {contradictionCount}
+                  </span>
+                )}
+              </button>
+            </aside>
           </div>
 
           {isTableView && !gameFinished && (

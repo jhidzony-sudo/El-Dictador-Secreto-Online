@@ -4,9 +4,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    gap: 12px;
-    margin: 14px 0;
+    align-items: stretch;
+    gap: 10px;
+    margin: 12px 0;
+    width: 100%;
 }
 
 #legislative-policy {
@@ -18,12 +19,177 @@
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44);
 }
 
+/* Tactile Moral Decree Cards (Clásico & Épico) */
+.law-card {
+    min-width: 140px;
+    max-width: 200px;
+    flex: 1 1 140px;
+    padding: 12px;
+    border-radius: 14px;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    position: relative;
+    margin: 0;
+    box-sizing: border-box;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+    user-select: none;
+    transition:
+        transform 0.16s ease,
+        box-shadow 0.16s ease,
+        border-color 0.16s ease,
+        background 0.16s ease;
+}
+
+.law-card div {
+    text-align: left;
+}
+
+.law-card.liberal,
+.law-card.liberal.selectable {
+    background: linear-gradient(
+        160deg,
+        rgba(14, 74, 118, 0.94) 0%,
+        rgba(12, 37, 64, 0.97) 100%
+    );
+    border: 1.5px solid rgba(56, 189, 248, 0.52);
+    color: #f0f9ff;
+}
+
+.law-card.fascist,
+.law-card.fascist.selectable {
+    background: linear-gradient(
+        160deg,
+        rgba(118, 22, 26, 0.94) 0%,
+        rgba(56, 13, 18, 0.97) 100%
+    );
+    border: 1.5px solid rgba(239, 68, 68, 0.55);
+    color: #fef2f2;
+}
+
+.law-card.selectable {
+    cursor: pointer;
+}
+
+.law-card.selectable:hover,
+.law-card.selectable:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--accentGold);
+    box-shadow:
+        0 0 0 2px rgba(230, 180, 80, 0.65),
+        0 12px 26px rgba(0, 0, 0, 0.5);
+    outline: none;
+}
+
+.law-card.selected,
+.law-card.selectable.selected {
+    transform: translateY(-3px);
+    border-color: var(--accentGold);
+    box-shadow:
+        0 0 0 3px var(--accentGold),
+        0 0 0 6px rgba(230, 180, 80, 0.24),
+        0 14px 30px rgba(0, 0, 0, 0.52);
+}
+
+.law-card-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    padding: 3px 8px;
+    border-radius: var(--radiusPill);
+    font-family: var(--textFont);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    line-height: 1.2;
+}
+
+.law-card.liberal .law-card-badge {
+    background: rgba(56, 189, 248, 0.22);
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    color: #bae6fd;
+}
+
+.law-card.fascist .law-card-badge {
+    background: rgba(239, 68, 68, 0.24);
+    border: 1px solid rgba(252, 165, 165, 0.45);
+    color: #fecaca;
+}
+
+.law-card-title {
+    font-family: var(--headerFont);
+    font-size: 0.9rem;
+    font-weight: 700;
+    line-height: 1.26;
+    color: #ffffff;
+    text-align: left;
+    margin: 0;
+}
+
+.law-read-btn {
+    margin: 2px 0 0 0;
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: var(--radiusPill);
+    align-self: flex-start;
+    background: rgba(11, 13, 18, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: var(--accentGold);
+    font-family: var(--textFont);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.2;
+    box-shadow: none;
+}
+
+.law-read-btn:hover:not(:disabled) {
+    background: rgba(230, 180, 80, 0.2);
+    border-color: var(--accentGold);
+    color: #fef3c7;
+    transform: none;
+    box-shadow: none;
+}
+
+.law-decree-text {
+    margin: 2px 0 0 0;
+    padding: 7px 10px;
+    border-left: 2.5px solid var(--accentGold);
+    border-radius: 0 8px 8px 0;
+    background: rgba(11, 13, 18, 0.48);
+    font-family: var(--textFont);
+    font-size: 0.8rem;
+    font-style: italic;
+    line-height: 1.45;
+    color: rgba(243, 245, 249, 0.94);
+    text-align: left;
+}
+
+.law-card.liberal .law-decree-text {
+    border-left-color: var(--accentLiberal);
+}
+
+.law-card.fascist .law-decree-text {
+    border-left-color: var(--accentFascist);
+}
+
 #legislative-button-container {
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
     gap: 10px;
     width: 100%;
-    margin-top: 10px;
+    margin-top: 14px;
+}
+
+#legislative-button-container button,
+#legislative-button-container .btn-primary,
+#legislative-button-container .btn-secondary {
+    margin: 0;
 }

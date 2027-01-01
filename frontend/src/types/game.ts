@@ -8,3 +8,34 @@ export enum Role {
   FASCIST = "FASCIST",
   HITLER = "HITLER",
 }
+
+export type PolicyCard = {
+  id: string;
+  type: PolicyType | string;
+  title: string;
+  description: string;
+};
+
+export type GameMode = "CLASSIC" | "EPIC";
+
+export type CrisisType =
+  | "NONE"
+  | "OPEN_BALLOT"
+  | "EMERGENCY_DRAW"
+  | "TERM_AMNESTY"
+  | "PRESS_LEAK";
+
+export type RoundRecord = {
+  round: number;
+  president: string;
+  chancellor?: string | null;
+  enactedPolicy: PolicyCard;
+  byChaos: boolean;
+  votes: Record<string, boolean>;
+  presidentDrawSize?: number;
+  presidentClaim?: string | null;
+  chancellorClaim?: string | null;
+  contradiction: boolean;
+};
+
+

@@ -24,6 +24,10 @@
     --accentFascistDark: #b91c1c;
     --accentFascistSoft: rgba(239, 68, 68, 0.14);
     --accentSuccess: #22c55e;
+    --accentWarning: #f59e0b;
+    --accentWarningSoft: rgba(245, 158, 11, 0.16);
+    --accentEpic: #c084fc;
+    --accentEpicSoft: rgba(192, 132, 252, 0.16);
 
     /* Typography */
     --headerFont: 'Cinzel', Georgia, 'Times New Roman', serif;

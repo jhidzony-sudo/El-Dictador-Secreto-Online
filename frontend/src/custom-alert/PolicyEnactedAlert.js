@@ -2,81 +2,76 @@ import React, { Component } from "react";
 import PropTypes from "prop-types";
 import ButtonPrompt from "./ButtonPrompt";
 
-import LiberalPolicy from "../assets/policy-liberal.png";
-import FascistPolicy from "../assets/policy-fascist.png";
-import FolderCoverFront from "../assets/policy-folder-cover-front.png";
-import FolderCoverBack from "../assets/policy-folder-cover-back.png";
-import FolderBack from "../assets/policy-folder-back.png";
-
 import "./PolicyEnactedAlert.css";
+import "../util/PolicyDisplay.css";
 import { LIBERAL } from "../constants";
 
 class PolicyEnactedAlert extends Component {
-  shiftAnimationTimeout;
-  flipAnimationTimeout;
-
-  constructor(props) {
-    super(props);
-    this.state = {
-      className: "",
-    };
-  }
-
-  componentDidMount() {
-    // Set up animations
-    this.shiftAnimationTimeout = setTimeout(() => {
-      this.setState({ className: "show-policy-shift" });
-    }, 500);
-    this.flipAnimationTimeout = setTimeout(() => {
-      this.setState({ className: "show-policy-flip show-policy-shift" });
-    }, 1000);
-  }
-
-  componentWillUnmount() {
-    clearTimeout(this.shiftAnimationTimeout);
-    clearTimeout(this.flipAnimationTimeout);
-  }
-
   render() {
+    const { policyType, policyCard, byChaos, hideAlert } = this.props;
+    const effectiveType =
+      (policyCard && policyCard.type) || policyType || LIBERAL;
+    const isLiberal = effectiveType === LIBERAL;
+    const title =
+      (policyCard && policyCard.title) ||
+      (isLiberal ? "Ley Democrática" : "Ley Autoritaria");
+    const description = (policyCard && policyCard.description) || "";
+
     return (
       <ButtonPrompt
         renderLabel={() => {
-          return <h2 className={"left-align"}>LEY PROMULGADA</h2>; // aligns text with center
+          return (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap",
+                marginBottom: "8px",
+              }}
+            >
+              <h2 className="left-align" style={{ margin: 0 }}>
+                LEY PROMULGADA
+              </h2>
+              {byChaos && (
+                <span className="crisis-pill">
+                  ⚡ Promulgada por Caos (3 elecciones fallidas)
+                </span>
+              )}
+            </div>
+          );
         }}
         buttonText={"ENTENDIDO"}
-        buttonOnClick={this.props.hideAlert}
+        buttonOnClick={hideAlert}
       >
-        <div id={"policy-enacted-container"}>
-          <img
-            id={"policy-enacted-back"}
-            className={this.state.className}
-            src={FolderBack}
-            alt={""}
-          />
-          <img
-            id={"policy-enacted-policy"}
-            className={this.state.className}
-            src={
-              this.props.policyType === LIBERAL ? LiberalPolicy : FascistPolicy
-            }
-            alt={
-              this.props.policyType === LIBERAL
-                ? "Una ley democrática promulgada, impresa en azul con una paloma."
-                : "Una ley autoritaria promulgada, impresa en rojo con una calavera."
-            }
-          />
-          <img
-            id={"policy-enacted-cover-back"}
-            src={FolderCoverBack}
-            className={this.state.className}
-            alt={"Una carpeta etiquetada 'Nueva Ley'."}
-          />
-          <img
-            id={"policy-enacted-cover-front"}
-            src={FolderCoverFront}
-            className={this.state.className}
-            alt={"Una carpeta etiquetada 'Nueva Ley'."}
-          />
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            margin: "12px 0 16px",
+          }}
+        >
+          <div
+            className={"law-card " + (isLiberal ? "liberal" : "fascist")}
+            style={{ maxWidth: "420px", width: "100%" }}
+          >
+            <div className="law-card-badge">
+              {isLiberal ? "🕊️ LEY DEMOCRÁTICA" : "☠️ LEY AUTORITARIA"}
+            </div>
+            <div className="law-card-title" style={{ fontSize: "1.08rem" }}>
+              {title}
+            </div>
+            {description ? (
+              <p className="law-decree-text">{description}</p>
+            ) : (
+              <p className="law-decree-text">
+                {isLiberal
+                  ? "El parlamento aprobó una nueva garantía institucional para la república."
+                  : "El régimen avanzó un paso más en la concentración de poder autoritario."}
+              </p>
+            )}
+          </div>
         </div>
       </ButtonPrompt>
     );
@@ -86,6 +81,14 @@ class PolicyEnactedAlert extends Component {
 PolicyEnactedAlert.propTypes = {
   hideAlert: PropTypes.func.isRequired,
   policyType: PropTypes.string.isRequired,
+  policyCard: PropTypes.object,
+  byChaos: PropTypes.bool,
+};
+
+PolicyEnactedAlert.defaultProps = {
+  policyCard: null,
+  byChaos: false,
 };
 
 export default PolicyEnactedAlert;
+

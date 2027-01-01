@@ -1,113 +1,339 @@
-import React, {Component} from 'react';
-import LiberalBoard from "../assets/board-liberal.png";
-import ElectionTracker from "../assets/board-tracker.png";
-import PolicyLiberal from "../assets/board-policy-liberal.png";
-import FascistBoard_5_6 from "../assets/board-fascist-5-6.png";
-import FascistBoard_7_8 from "../assets/board-fascist-7-8.png";
-import FascistBoard_9_10 from "../assets/board-fascist-9-10.png";
-import PolicyFascist from "../assets/board-policy-fascist.png";
-
+import React, { Component } from "react";
+import PropTypes from "prop-types";
 import "./Board.css";
 
-class Board extends Component {
-
-
-    /**
-     * Returns the correct board image based on the number of players in the game.
-     * @requires this.props.numPlayers must in range [5, 10], inclusive.
-     * @return {image} The Fascist board corresponding to the number of players.
-     *         >= 6: FascistBoard_5_6
-     *         7-8: FascistBoard_7_8
-     *         9-10: FascistBoard_9_10
-     */
-    getFascistBoard() {
-        if(this.props.numPlayers <= 6) {
-            return FascistBoard_5_6;
-        } else if (this.props.numPlayers <= 8) {
-            return FascistBoard_7_8;
-        } else {
-            return FascistBoard_9_10;
-        }
-    }
-
-    /**
-     * Places a series of repeating images.
-     * @param count {number} the count of currently visible images.
-     * @param totalCount {number} the total number of images to place.
-     * @param src {Image} the image source to use for the tiles.
-     * @param id {String} the HTML id to apply.
-     * @param offset {String} the offset from the left of the first tile (given as a %)
-     * @param spacing {String} the horizontal offset between each image (given as %)
-     * @returns {<img>[]} an array of {@literal <img>} tags of length {@code totalCount}. Each image has the given
-     *          {@code id} identity, {@code src} as an image source. There will be {@code spacing} between each image, and
-     *          all images will be offset by {@code offset}.
-     *          The first {@code count} images from the left will be given the class-name "show", the remaining will be given
-     *          the class-name "hide".
-     */
-    placeRepeating(count, totalCount, src, id, offset, spacing) {
-        let images = [];
-        let index = 0;
-        for(index; index < totalCount; index++) {
-            let className = "hide";
-            if (index < count) {
-                className = "show";
-            }
-            images[index] = (
-                <img src={src}
-                     id={id}
-                     style={{position: "absolute", left:"calc(" + offset + " + " + index.toString() + "*" + spacing +")"}}
-                     alt={""}
-                     className={className}
-                     key={index}
-                />
-            );
-        }
-        return images;
-    }
-
-    render() {
-        return (
-            <div id="board-container" style={{display:"flex", flexDirection:"column"}}>
-                <div className="board-track-wrap">
-                    <div className="board-track-label">LEYES DEMOCRÁTICAS</div>
-                    <div id="board-group" style ={{margin:"4px 10px", position:"relative"}}>
-                        <img id="board"
-                             src={LiberalBoard}
-                             alt={"Se han promulgado " + this.props.numLiberalPolicies + " leyes democráticas."}
-                        />
-                        <img id="election-tracker"
-                             src={ElectionTracker}
-                             style={{position:"absolute",
-                                     top:"74%", left:"calc(34.2% + " + this.props.electionTracker+"*9.16%)",
-                                     width:"3.2%"}}
-                             alt={"Contador de elecciones en la posición " + this.props.electionTracker + " de 3."}
-                        />
-                        {this.placeRepeating(this.props.numLiberalPolicies, 5, PolicyLiberal, "policy", "18.2%", "13.54%")}
-                    </div>
-                </div>
-
-                <div className="board-track-wrap">
-                    <div className="board-track-label">LEYES AUTORITARIAS</div>
-                    <div id="board-group" style={{margin:"4px 10px", position:"relative"}}>
-                        <img
-                          id="board"
-                          src={this.getFascistBoard()}
-                          alt={"Se han promulgado " + this.props.numFascistPolicies + " leyes autoritarias."}
-                        />
-                        {this.placeRepeating(this.props.numFascistPolicies, 6, PolicyFascist, "policy", "11%", "13.6%")}
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
+function getLiberalSlotTag(slotNumber, totalSlots, gameMode) {
+  if (slotNumber === totalSlots) {
+    return "🕊️ Victoria";
+  }
+  if (gameMode === "EPIC") {
+    if (slotNumber === 3) return "🔍 Auditoría";
+    if (slotNumber === 5) return "🛡️ Escudo";
+  }
+  return `Ley ${slotNumber}`;
 }
 
+function getFascistSlotTag(slotNumber, totalSlots, numPlayers, gameMode, vetoThreshold) {
+  if (slotNumber === totalSlots) {
+    return "☠️ Victoria";
+  }
+  const vetoSuffix = slotNumber === vetoThreshold ? " · Veto" : "";
+
+  if (gameMode === "EPIC") {
+    switch (slotNumber) {
+      case 2:
+        return "🔍 Investigar";
+      case 3:
+        return "👁️ Espiar";
+      case 4:
+        return "⚡ Elección";
+      case 5:
+        return "🚫 Inhabilitar";
+      case 6:
+        return `💀 Ejecutar${vetoSuffix}`;
+      case 7:
+        return "💀 Ejecutar";
+      default:
+        return `Decreto ${slotNumber}`;
+    }
+  }
+
+  // CLASSIC mode (6 slots)
+  if (numPlayers <= 6) {
+    switch (slotNumber) {
+      case 3:
+        return "👁️ Espiar";
+      case 4:
+        return "💀 Ejecutar";
+      case 5:
+        return `💀 Ejecutar${vetoSuffix}`;
+      default:
+        return `Decreto ${slotNumber}`;
+    }
+  }
+  if (numPlayers <= 8) {
+    switch (slotNumber) {
+      case 2:
+        return "🔍 Investigar";
+      case 3:
+        return "⚡ Elección";
+      case 4:
+        return "💀 Ejecutar";
+      case 5:
+        return `💀 Ejecutar${vetoSuffix}`;
+      default:
+        return `Decreto ${slotNumber}`;
+    }
+  }
+  // 9-10 players
+  switch (slotNumber) {
+    case 1:
+    case 2:
+      return "🔍 Investigar";
+    case 3:
+      return "⚡ Elección";
+    case 4:
+      return "💀 Ejecutar";
+    case 5:
+      return `💀 Ejecutar${vetoSuffix}`;
+    default:
+      return `Decreto ${slotNumber}`;
+  }
+}
+
+class Board extends Component {
+  renderLiberalTrack() {
+    const {
+      gameMode,
+      numLiberalPolicies,
+      liberalPoliciesToWin,
+      enactedLiberalPolicies,
+      electionTracker,
+      onSelectEnactedPolicy,
+    } = this.props;
+
+    const totalSlots =
+      typeof liberalPoliciesToWin === "number" && liberalPoliciesToWin > 0
+        ? liberalPoliciesToWin
+        : gameMode === "EPIC"
+        ? 7
+        : 5;
+
+    const enactedList = Array.isArray(enactedLiberalPolicies)
+      ? enactedLiberalPolicies
+      : [];
+
+    const slots = [];
+    for (let i = 0; i < totalSlots; i++) {
+      const isEnacted = i < numLiberalPolicies;
+      const card = enactedList[i] || null;
+      const slotNumber = i + 1;
+      const tag = getLiberalSlotTag(slotNumber, totalSlots, gameMode);
+      const displayTitle =
+        (card && card.title) || `Ley Democrática #${slotNumber}`;
+
+      if (isEnacted) {
+        slots.push(
+          <button
+            type="button"
+            key={`lib-${i}`}
+            className="policy-slot enacted liberal"
+            title={`${displayTitle} — Toca para leer el decreto`}
+            onClick={() => {
+              if (onSelectEnactedPolicy) {
+                onSelectEnactedPolicy(
+                  card || {
+                    id: `lib-${slotNumber}`,
+                    type: "LIBERAL",
+                    title: displayTitle,
+                    description:
+                      "Decreto democrático promulgado por el parlamento.",
+                  }
+                );
+              }
+            }}
+          >
+            <span className="slot-law-title">{displayTitle}</span>
+          </button>
+        );
+      } else {
+        slots.push(
+          <div key={`lib-${i}`} className="policy-slot" aria-label={tag}>
+            <span className="slot-power-tag">{tag}</span>
+          </div>
+        );
+      }
+    }
+
+    return (
+      <section
+        className="policy-track liberal"
+        aria-label={`Leyes Democráticas: ${numLiberalPolicies} de ${totalSlots}`}
+      >
+        <div className="track-header">
+          <span className="track-title">
+            🕊️ LEYES DEMOCRÁTICAS ({numLiberalPolicies}/{totalSlots})
+          </span>
+          <div
+            className="election-dots-inline"
+            title={`Contador de elecciones fallidas: ${electionTracker} de 3`}
+          >
+            <span>Caos {electionTracker}/3:</span>
+            {[0, 1, 2, 3].map((dotIdx) => (
+              <span
+                key={dotIdx}
+                className={
+                  "election-dot" + (dotIdx === electionTracker ? " active" : "")
+                }
+                aria-label={`Posición ${dotIdx}`}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="track-slots" style={{ "--slot-count": totalSlots }}>
+          {slots}
+        </div>
+      </section>
+    );
+  }
+
+  renderFascistTrack() {
+    const {
+      gameMode,
+      numPlayers,
+      numFascistPolicies,
+      fascistPoliciesToWin,
+      minPoliciesForHitlerWin,
+      vetoUnlockThreshold,
+      enactedFascistPolicies,
+      onSelectEnactedPolicy,
+    } = this.props;
+
+    const totalSlots =
+      typeof fascistPoliciesToWin === "number" && fascistPoliciesToWin > 0
+        ? fascistPoliciesToWin
+        : gameMode === "EPIC"
+        ? 8
+        : 6;
+
+    const minHitler =
+      typeof minPoliciesForHitlerWin === "number" && minPoliciesForHitlerWin > 0
+        ? minPoliciesForHitlerWin
+        : gameMode === "EPIC"
+        ? 5
+        : 3;
+
+    const vetoAt =
+      typeof vetoUnlockThreshold === "number" && vetoUnlockThreshold > 0
+        ? vetoUnlockThreshold
+        : gameMode === "EPIC"
+        ? 6
+        : 5;
+
+    const enactedList = Array.isArray(enactedFascistPolicies)
+      ? enactedFascistPolicies
+      : [];
+
+    const hitlerZoneActive = numFascistPolicies >= minHitler;
+
+    const slots = [];
+    for (let i = 0; i < totalSlots; i++) {
+      const isEnacted = i < numFascistPolicies;
+      const card = enactedList[i] || null;
+      const slotNumber = i + 1;
+      const isHitlerZone = i >= minHitler;
+      const tag = getFascistSlotTag(
+        slotNumber,
+        totalSlots,
+        numPlayers,
+        gameMode,
+        vetoAt
+      );
+      const displayTitle =
+        (card && card.title) || `Ley Autoritaria #${slotNumber}`;
+
+      if (isEnacted) {
+        slots.push(
+          <button
+            type="button"
+            key={`fas-${i}`}
+            className={
+              "policy-slot enacted fascist" +
+              (isHitlerZone ? " hitler-zone" : "")
+            }
+            title={`${displayTitle} — Toca para leer el decreto`}
+            onClick={() => {
+              if (onSelectEnactedPolicy) {
+                onSelectEnactedPolicy(
+                  card || {
+                    id: `fas-${slotNumber}`,
+                    type: "FASCIST",
+                    title: displayTitle,
+                    description:
+                      "Decreto autoritario promulgado durante la partida.",
+                  }
+                );
+              }
+            }}
+          >
+            <span className="slot-law-title">{displayTitle}</span>
+          </button>
+        );
+      } else {
+        slots.push(
+          <div
+            key={`fas-${i}`}
+            className={"policy-slot" + (isHitlerZone ? " hitler-zone" : "")}
+            aria-label={tag}
+          >
+            <span className="slot-power-tag">{tag}</span>
+          </div>
+        );
+      }
+    }
+
+    return (
+      <section
+        className="policy-track fascist"
+        aria-label={`Leyes Autoritarias: ${numFascistPolicies} de ${totalSlots}`}
+      >
+        <div className="track-header">
+          <span className="track-title">
+            ☠️ LEYES AUTORITARIAS ({numFascistPolicies}/{totalSlots})
+          </span>
+          <span
+            style={{
+              fontSize: "0.7rem",
+              fontWeight: 700,
+              color: hitlerZoneActive ? "#fde68a" : "rgba(254, 202, 202, 0.72)",
+              letterSpacing: "0.04em",
+            }}
+          >
+            {hitlerZoneActive
+              ? "⚠️ ZONA HITLER ACTIVA (Canciller = Victoria)"
+              : `Zona Hitler desde ${minHitler} rojas · Veto en ${vetoAt}`}
+          </span>
+        </div>
+        <div className="track-slots" style={{ "--slot-count": totalSlots }}>
+          {slots}
+        </div>
+      </section>
+    );
+  }
+
+  render() {
+    return (
+      <div className="vector-board">
+        {this.renderLiberalTrack()}
+        {this.renderFascistTrack()}
+      </div>
+    );
+  }
+}
+
+Board.propTypes = {
+  gameMode: PropTypes.string,
+  numPlayers: PropTypes.number,
+  numLiberalPolicies: PropTypes.number,
+  numFascistPolicies: PropTypes.number,
+  liberalPoliciesToWin: PropTypes.number,
+  fascistPoliciesToWin: PropTypes.number,
+  minPoliciesForHitlerWin: PropTypes.number,
+  vetoUnlockThreshold: PropTypes.number,
+  enactedLiberalPolicies: PropTypes.array,
+  enactedFascistPolicies: PropTypes.array,
+  electionTracker: PropTypes.number,
+  onSelectEnactedPolicy: PropTypes.func,
+};
+
 Board.defaultProps = {
-    numFascistPolicies: 5,
-    numLiberalPolicies: 6,
-    electionTracker: 0,
-    numPlayers: 5
+  gameMode: "CLASSIC",
+  numPlayers: 5,
+  numLiberalPolicies: 0,
+  numFascistPolicies: 0,
+  electionTracker: 0,
+  enactedLiberalPolicies: [],
+  enactedFascistPolicies: [],
 };
 
 export default Board;

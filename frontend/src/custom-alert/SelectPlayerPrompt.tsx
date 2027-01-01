@@ -13,7 +13,9 @@ type AllowedWSCommandTypes =
   | WSCommandType.NOMINATE_CHANCELLOR
   | WSCommandType.REGISTER_EXECUTION
   | WSCommandType.REGISTER_SPECIAL_ELECTION
-  | WSCommandType.GET_INVESTIGATION;
+  | WSCommandType.GET_INVESTIGATION
+  | WSCommandType.REGISTER_BAN_CHANCELLOR
+  | WSCommandType.REGISTER_BLUE_IMMUNITY;
 
 type SelectPlayerPromptProps = {
   user: string;
@@ -47,7 +49,6 @@ export default function SelectPlayerPrompt(
   const [isWaitingForServer, setIsWaitingServer] = useState(false);
 
   const onButtonClick = (selectedItem: string) => {
-    // Lock the button so that it can't be pressed multiple times.
     setIsWaitingServer(true);
     timeOutID.current = setTimeout(() => {
       setIsWaitingServer(false);
@@ -58,7 +59,9 @@ export default function SelectPlayerPrompt(
 
   useEffect(() => {
     return () => {
-      clearTimeout(timeOutID.current);
+      if (timeOutID.current) {
+        clearTimeout(timeOutID.current);
+      }
     };
   }, []);
 
@@ -78,22 +81,19 @@ export default function SelectPlayerPrompt(
   );
 }
 
-// Definitions for some basic templates.
-/**
- * Returns the HTML for the NominationPrompt.
- * @param user {String} the name of the user.
- * @param gameState {Object} the state of the game.
- * @param sendWSCommand {function} the callback function for sending websocket commands.
- * @return {html} the HTML Tag for a SelectPlayerPrompt that requests the player to select a chancellor.
- *         Notably, the prompt disables players that are term-limited, and when the button is pressed sends the
- *         COMMAND_NOMINATE_CHANCELLOR command to the server.
- */
 export const SelectNominationPrompt = (
   user: string,
   gameState: GameState,
   sendWSCommand: SendWSCommand
 ): ReactElement => {
-  const shouldFascistVictoryWarningBeShown = gameState.fascistPolicies >= 3;
+  const minForHitlerWin =
+    typeof gameState.minPoliciesForHitlerWin === "number"
+      ? gameState.minPoliciesForHitlerWin
+      : gameState.gameMode === "EPIC"
+      ? 5
+      : 3;
+  const shouldFascistVictoryWarningBeShown =
+    gameState.fascistPolicies >= minForHitlerWin;
   const dictatorName = getMatchDictator(
     gameState.playerOrder,
     gameState.dictatorName
@@ -112,6 +112,18 @@ export const SelectNominationPrompt = (
             <p className="left-align">
               Nomina a un jugador para que sea el próximo Canciller.
             </p>
+            {gameState.activeCrisis === "TERM_AMNESTY" && (
+              <p className="left-align" style={{ color: "#fde68a" }}>
+                🕊️ Amnistía de Mandato activa: el último Presidente y el último
+                Canciller pueden ser nominados esta ronda.
+              </p>
+            )}
+            {gameState.bannedChancellor && (
+              <p className="left-align" style={{ color: "#fca5a5" }}>
+                🚫 {gameState.bannedChancellor} está inhabilitado como Canciller
+                durante esta ronda.
+              </p>
+            )}
             <p
               className="left-align highlight"
               hidden={!shouldFascistVictoryWarningBeShown}
@@ -127,15 +139,6 @@ export const SelectNominationPrompt = (
   );
 };
 
-/**
- * Returns the HTML for the InvestigationPrompt.
- * @param user {String} the name of the user.
- * @param gameState {Object} the state of the game.
- * @param sendWSCommand {function} the callback function for sending websocket commands.
- * @return {html} The HTML Tag for a SelectPlayerPrompt that requests the player to select a player to investigate.
- *         The prompt disables players that have been investigated, and when the button is pressed sends the
- *         COMMAND_GET_INVESTIGATION command to the server.
- */
 export const SelectInvestigationPrompt = (
   user: string,
   gameState: GameState,
@@ -195,6 +198,50 @@ export const SelectSpecialElectionPrompt = (
   );
 };
 
+export const SelectBanChancellorPrompt = (
+  user: string,
+  gameState: GameState,
+  sendWSCommand: SendWSCommand
+): ReactElement => {
+  return (
+    <SelectPlayerPrompt
+      user={user}
+      gameState={gameState}
+      sendWSCommand={sendWSCommand}
+      commandType={WSCommandType.REGISTER_BAN_CHANCELLOR}
+      disabledFilter={DISABLE_EXECUTED_PLAYERS}
+      includeUser={false}
+      label={"🚫 INHABILITAR CANCILLER"}
+      headerText={
+        "Elige a un jugador vivo para bloquearlo como candidato a Canciller durante toda la próxima ronda."
+      }
+      buttonText={"INHABILITAR"}
+    />
+  );
+};
+
+export const SelectBlueImmunityPrompt = (
+  user: string,
+  gameState: GameState,
+  sendWSCommand: SendWSCommand
+): ReactElement => {
+  return (
+    <SelectPlayerPrompt
+      user={user}
+      gameState={gameState}
+      sendWSCommand={sendWSCommand}
+      commandType={WSCommandType.REGISTER_BLUE_IMMUNITY}
+      disabledFilter={DISABLE_EXECUTED_PLAYERS}
+      includeUser={true}
+      label={"🛡️ ESCUDO CONSTITUCIONAL (PODER AZUL)"}
+      headerText={
+        "Elige a cualquier jugador vivo (puedes elegirte a ti mismo) para protegerlo contra la próxima ejecución. Si disparan contra esa persona, sobrevivirá y el escudo se consumirá."
+      }
+      buttonText={"OTORGAR ESCUDO"}
+    />
+  );
+};
+
 export const SelectExecutionPrompt = (
   user: string,
   gameState: GameState,
@@ -220,6 +267,12 @@ export const SelectExecutionPrompt = (
               Elige a un jugador para ejecutar. Ese jugador ya no podrá hablar,
               votar ni postularse para un cargo.
             </p>
+            {gameState.protectedPlayer && (
+              <p className={"left-align"} style={{ color: "#7dd3fc" }}>
+                🛡️ Nota: {gameState.protectedPlayer} tiene Escudo Constitucional;
+                si le disparas, sobrevivirá y solo se consumirá el escudo.
+              </p>
+            )}
             <p className={"left-align highlight"}>
               {`La partida termina y los demócratas ganan si ${dictatorName} es ejecutado.`}
             </p>
@@ -229,3 +282,4 @@ export const SelectExecutionPrompt = (
     />
   );
 };
+

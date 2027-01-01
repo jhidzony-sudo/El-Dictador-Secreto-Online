@@ -41,6 +41,16 @@ export default function SessionResumeCard({
         >
           <strong>Partida activa detectada</strong>
           <span className="code-pill">{session.lobby}</span>
+          {status.gameMode && (
+            <span
+              className={
+                "mode-badge " +
+                (status.gameMode === "EPIC" ? "epic" : "classic")
+              }
+            >
+              {status.gameMode === "EPIC" ? "Épico" : "Clásico"}
+            </span>
+          )}
           <span className="countdown-pill">~{remainingMin} min</span>
         </div>
         <p style={{ margin: 0, fontSize: "0.9rem", opacity: 0.88 }}>

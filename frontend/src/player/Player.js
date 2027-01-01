@@ -197,6 +197,29 @@ class Player extends Component {
 
                 {identity_components}
 
+                {(this.props.isProtected || this.props.isBanned) && (
+                    <div className="player-extra-badges">
+                        {this.props.isProtected && (
+                            <span
+                                className="shield-badge"
+                                title="Protegido por Escudo Constitucional"
+                                aria-label="Protegido por Escudo Constitucional"
+                            >
+                                🛡️
+                            </span>
+                        )}
+                        {this.props.isBanned && (
+                            <span
+                                className="ban-badge"
+                                title="Inhabilitado para Canciller esta ronda"
+                                aria-label="Inhabilitado para Canciller esta ronda"
+                            >
+                                🚫
+                            </span>
+                        )}
+                    </div>
+                )}
+
                 <Textfit id={"player-name"}
                          className={this.getClassName() + " force-update"}
                          mode="multi"
@@ -223,7 +246,7 @@ Player.defaultProps = {
     isBusy: false,
     name: "Nombre",
     role: "FASCIST",
-    dictatorName: "El Dictador",
+    dictatorName: "Hitler",
     showRole: true,
     disabled: false,
     disabledText: "EJECUTADO",
@@ -234,6 +257,8 @@ Player.defaultProps = {
     showVote: false,
     vote: false,
     icon: "p_default",
+    isProtected: false,
+    isBanned: false,
 };
 
 Player.propTypes = {
@@ -251,6 +276,8 @@ Player.propTypes = {
     showVote: PropTypes.bool,
     vote: PropTypes.bool,
     icon: PropTypes.string,
+    isProtected: PropTypes.bool,
+    isBanned: PropTypes.bool,
 };
 
 export default Player;

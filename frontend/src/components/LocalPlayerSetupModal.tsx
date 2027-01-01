@@ -3,19 +3,31 @@ import portraits, {
   unlockedPortraits,
   portraitsAltText,
 } from "../assets";
+import { MAX_PLAYERS } from "../constants";
 
 type LocalPlayerSetupModalProps = {
   open: boolean;
   existingNames: string[];
   playerToIcon: Record<string, string>;
-  onAddPlayer: (name: string, pin: string, icon: string) => void;
+  onAddPlayer: (
+    name: string,
+    pin: string,
+    icon: string,
+    keepOpen?: boolean
+  ) => void;
   onClose: () => void;
 };
 
 type Step = "profile" | "pin" | "confirm";
 
-const getFirstFreeIcon = (playerToIcon: Record<string, string>): string => {
+const getFirstFreeIcon = (
+  playerToIcon: Record<string, string>,
+  extraExcluded?: Set<string>
+): string => {
   const used = new Set(Object.values(playerToIcon || {}));
+  if (extraExcluded) {
+    extraExcluded.forEach((id) => used.add(id));
+  }
   for (let i = 0; i < unlockedPortraits.length; i++) {
     if (!used.has(unlockedPortraits[i])) {
       return unlockedPortraits[i];
@@ -40,6 +52,12 @@ export default function LocalPlayerSetupModal({
   const [confirmPin, setConfirmPin] = useState("");
   const [error, setError] = useState("");
   const [pinErrorFlash, setPinErrorFlash] = useState(false);
+  const [addAnother, setAddAnother] = useState<boolean>(
+    existingNames.length < 4
+  );
+  const [addedBanner, setAddedBanner] = useState<string>("");
+  const [recentlyAddedNames, setRecentlyAddedNames] = useState<string[]>([]);
+  const [recentlyUsedIcons, setRecentlyUsedIcons] = useState<string[]>([]);
 
   const prevOpenRef = React.useRef(false);
 
@@ -54,16 +72,58 @@ export default function LocalPlayerSetupModal({
       setConfirmPin("");
       setError("");
       setPinErrorFlash(false);
+      setAddedBanner("");
+      setRecentlyAddedNames([]);
+      setRecentlyUsedIcons([]);
+      // ON by default when fewer than 5 players total
+      setAddAnother(existingNames.length < 4);
     }
-  }, [open, playerToIcon]);
+  }, [open, playerToIcon, existingNames.length]);
 
   useEffect(() => {
     if (!open) return;
-    const used = new Set(Object.values(playerToIcon || {}));
+    const used = new Set([
+      ...Object.values(playerToIcon || {}),
+      ...recentlyUsedIcons,
+    ]);
     if (selectedIcon && used.has(selectedIcon)) {
-      setSelectedIcon(getFirstFreeIcon(playerToIcon));
+      setSelectedIcon(getFirstFreeIcon(playerToIcon, new Set(recentlyUsedIcons)));
     }
-  }, [open, playerToIcon, selectedIcon]);
+  }, [open, playerToIcon, selectedIcon, recentlyUsedIcons]);
+
+  const totalAfterAdd =
+    new Set([
+      ...existingNames.map((n) => n.toLowerCase()),
+      ...recentlyAddedNames.map((n) => n.toLowerCase()),
+    ]).size + 1;
+  const canAddMoreAfterThis = totalAfterAdd < MAX_PLAYERS;
+
+  const finishAddPlayer = (confirmedPin: string, keepOpenFlag: boolean) => {
+    const cleanName = name.trim();
+    const shouldKeepOpen = keepOpenFlag && canAddMoreAfterThis;
+    onAddPlayer(cleanName, confirmedPin, selectedIcon, shouldKeepOpen);
+
+    if (shouldKeepOpen) {
+      const nextUsed = [...recentlyUsedIcons, selectedIcon];
+      const nextAdded = [...recentlyAddedNames, cleanName];
+      setRecentlyUsedIcons(nextUsed);
+      setRecentlyAddedNames(nextAdded);
+      setAddedBanner(
+        `✓ ${cleanName} agregado (${totalAfterAdd}/${MAX_PLAYERS}). Registra al siguiente jugador.`
+      );
+      setStep("profile");
+      setName("");
+      setPin("");
+      setConfirmPin("");
+      setError("");
+      setPinErrorFlash(false);
+      setSelectedIcon(getFirstFreeIcon(playerToIcon, new Set(nextUsed)));
+      // Automatically turn off once we hit 5 players (still togglable!)
+      if (totalAfterAdd >= 5) {
+        setAddAnother(false);
+      }
+    }
+  };
 
   const handleDigit = (digit: string) => {
     setError("");
@@ -81,7 +141,7 @@ export default function LocalPlayerSetupModal({
       setConfirmPin(next);
       if (next.length === 4) {
         if (next === pin) {
-          onAddPlayer(name.trim(), next, selectedIcon);
+          finishAddPlayer(next, addAnother);
         } else {
           setError("Los PIN no coinciden. Vuelve a confirmarlo.");
           setPinErrorFlash(true);
@@ -128,9 +188,13 @@ export default function LocalPlayerSetupModal({
     return null;
   }
 
-  const usedIcons = new Set(Object.values(playerToIcon || {}));
+  const usedIcons = new Set([
+    ...Object.values(playerToIcon || {}),
+    ...recentlyUsedIcons,
+  ]);
+  const allExistingNames = [...existingNames, ...recentlyAddedNames];
   const trimmedName = name.trim();
-  const isDuplicateName = existingNames.some(
+  const isDuplicateName = allExistingNames.some(
     (n) => n.toLowerCase() === trimmedName.toLowerCase()
   );
 
@@ -144,7 +208,7 @@ export default function LocalPlayerSetupModal({
       return;
     }
     if (!selectedIcon || usedIcons.has(selectedIcon)) {
-      setSelectedIcon(getFirstFreeIcon(playerToIcon));
+      setSelectedIcon(getFirstFreeIcon(playerToIcon, new Set(recentlyUsedIcons)));
     }
     setError("");
     setPin("");
@@ -161,14 +225,17 @@ export default function LocalPlayerSetupModal({
       aria-modal="true"
       aria-label="Agregar jugador en esta mesa"
     >
-      <div className="pin-modal" style={{ maxWidth: step === "profile" ? "560px" : "400px" }}>
+      <div
+        className="pin-modal"
+        style={{ maxWidth: step === "profile" ? "560px" : "400px" }}
+      >
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             gap: "12px",
-            marginBottom: "12px",
+            marginBottom: "10px",
           }}
         >
           <h2 style={{ margin: 0 }}>
@@ -190,6 +257,21 @@ export default function LocalPlayerSetupModal({
 
         {step === "profile" ? (
           <div>
+            {addedBanner && (
+              <div
+                className="guide-example-box"
+                style={{
+                  marginBottom: "10px",
+                  padding: "8px 12px",
+                  borderColor: "rgba(34, 197, 94, 0.45)",
+                  color: "#bbf7d0",
+                  fontSize: "0.86rem",
+                }}
+              >
+                {addedBanner}
+              </div>
+            )}
+
             <div className="form-group">
               <label htmlFor="local-player-name-input">
                 Nombre del jugador ({12 - name.length})
@@ -253,6 +335,22 @@ export default function LocalPlayerSetupModal({
               </div>
             </div>
 
+            {canAddMoreAfterThis && (
+              <label
+                className="toggle-row"
+                style={{ marginBottom: "10px", padding: "9px 12px" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={addAnother}
+                  onChange={(e) => setAddAnother(e.target.checked)}
+                />
+                <span>
+                  Guardar y agregar otro jugador al terminar (registro rápido)
+                </span>
+              </label>
+            )}
+
             {error && <p id="errormessage">{error}</p>}
 
             <div
@@ -260,11 +358,12 @@ export default function LocalPlayerSetupModal({
                 display: "flex",
                 justifyContent: "flex-end",
                 gap: "10px",
-                marginTop: "14px",
+                marginTop: "10px",
+                flexWrap: "wrap",
               }}
             >
               <button type="button" className="btn-ghost" onClick={onClose}>
-                Cancelar
+                {recentlyAddedNames.length > 0 ? "Listo" : "Cancelar"}
               </button>
               <button
                 type="button"
@@ -342,9 +441,25 @@ export default function LocalPlayerSetupModal({
                 ⌫
               </button>
             </div>
+
+            {step === "confirm" && canAddMoreAfterThis && (
+              <div style={{ marginTop: "12px" }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ width: "100%", minHeight: "38px", fontSize: "0.84rem" }}
+                  onClick={() => setAddAnother((prev) => !prev)}
+                >
+                  {addAnother
+                    ? "✓ Guardar y agregar otro al confirmar"
+                    : "Al confirmar: cerrar ventana (toca para agregar otro)"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
     </div>
   );
 }
+

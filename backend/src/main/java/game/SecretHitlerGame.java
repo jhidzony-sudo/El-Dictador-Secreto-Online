@@ -4,37 +4,42 @@ import game.datastructures.Deck;
 import game.datastructures.Identity;
 import game.datastructures.Player;
 import game.datastructures.Policy;
+import game.datastructures.PolicyCatalog;
 import game.datastructures.board.Board;
+import game.datastructures.board.EpicBoard;
 import game.datastructures.board.FiveToSixPlayerBoard;
 import game.datastructures.board.NineToTenPlayerBoard;
 import game.datastructures.board.SevenToEightPlayerBoard;
 
+import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
 
 /**
- * Keeps track of the state of a game of Secret Hitler.
+ * Keeps track of the state of a game of Secret Hitler / El Dictador Secreto,
+ * supporting both {@link GameMode#CLASSIC} and {@link GameMode#EPIC}.
  *
  * Secret Hitler is a social deduction game for 5-10 players, originally
- * created by Goat, Wolf {@literal &} Cabbage (c) 2016. You can find more
- * details on their
- * website, or order the physical game, at https://www.secrethitler.com/.
- *
+ * created by Goat, Wolf {@literal &} Cabbage (c) 2016.
  * Secret Hitler is licensed through Creative Commons.
  */
 public class SecretHitlerGame implements Serializable {
+    private static final long serialVersionUID = 2L;
 
     /////////////////// Static Fields
     // <editor-fold desc="Static Fields">
 
     // Keeps track of the number of fascists that should be in the game for a given
-    // number
-    // of players. - - - - - 5 6 7 8 9 10
+    // number of players. - - - - - 5 6 7 8 9 10
     public static final int[] NUM_FASCISTS_FOR_PLAYERS = { -1, -1, -1, -1, -1, 1, 1, 2, 2, 3, 3 };
 
-    // The number of fascist and liberal policies in a standard deck.
+    // The number of fascist and liberal policies in a standard (CLASSIC) deck.
     public static final int NUM_FASCIST_POLICIES = 11;
     public static final int NUM_LIBERAL_POLICIES = 6;
+
+    // The number of fascist and liberal policies in an EPIC deck (24 cards).
+    public static final int EPIC_NUM_FASCIST_POLICIES = 15;
+    public static final int EPIC_NUM_LIBERAL_POLICIES = 9;
 
     public static final int MIN_PLAYERS = 5;
     public static final int MAX_PLAYERS = 10;
@@ -44,13 +49,23 @@ public class SecretHitlerGame implements Serializable {
     private static final int MIN_DRAW_DECK_SIZE = 3;
 
     public static final int PRESIDENT_DRAW_SIZE = 3;
+    public static final int EMERGENCY_PRESIDENT_DRAW_SIZE = 4;
     public static final int CHANCELLOR_DRAW_SIZE = 2;
+    public static final int BLUE_AUDIT_SIZE = 2;
+
+    private static final CrisisType[] ACTIVE_CRISIS_POOL = {
+            CrisisType.OPEN_BALLOT,
+            CrisisType.EMERGENCY_DRAW,
+            CrisisType.TERM_AMNESTY,
+            CrisisType.PRESS_LEAK
+    };
 
     // </editor-fold>
 
     /////////////////// Private Fields
     // <editor-fold desc="Private Fields">
 
+    private final GameMode gameMode;
     private List<Player> playerList;
     private Board board;
     private Deck discard;
@@ -74,7 +89,6 @@ public class SecretHitlerGame implements Serializable {
 
     // Used during a session with the PRESIDENTIAL_POWER_ELECTION power active to
     // remember the next president.
-    // The default state should be null.
     private String nextPresident;
     // The president that was elected to take power next (due to the
     // PRESIDENTIAL_POWER_ELECTION power being active).
@@ -86,16 +100,44 @@ public class SecretHitlerGame implements Serializable {
     // The options available to either the President or the Chancellor during the
     // legislative session
     private List<Policy> legislativePolicies;
+    private int currentRoundPresidentDrawSize = PRESIDENT_DRAW_SIZE;
 
     private boolean didElectionTrackerAdvance = false;
     private boolean didVetoOccurThisTurn = false;
 
     private HashMap<String, Boolean> voteMap;
 
+    // EPIC power state
+    private String pendingBannedChancellor;
+    private String activeBannedChancellor;
+    private String protectedPlayer;
+    private boolean lastExecutionBlocked = false;
+
+    // EPIC crisis state
+    private CrisisType pendingCrisis = CrisisType.NONE;
+    private CrisisType activeCrisis = CrisisType.NONE;
+    private CrisisType lastTriggeredCrisis = CrisisType.NONE;
+    private boolean midgameCrisisTriggered = false;
+
+    // Libro de Actas (available in both CLASSIC and EPIC)
+    private List<RoundRecord> roundHistory;
+
     // </editor-fold>
 
     /////////////////// Public Observers
     // <editor-fold desc="Public Observers">
+
+    public GameMode getGameMode() {
+        return gameMode != null ? gameMode : GameMode.CLASSIC;
+    }
+
+    /**
+     * In CLASSIC mode, Hitler knows the other Fascists in 5-6 player games.
+     * In EPIC mode, Hitler is always blind regardless of player count.
+     */
+    public boolean doesHitlerKnowFascists() {
+        return getGameMode() == GameMode.CLASSIC && playerList.size() <= 6;
+    }
 
     public GameState getLastState() {
         return lastState;
@@ -123,6 +165,42 @@ public class SecretHitlerGame implements Serializable {
 
     public Policy.Type getLastEnactedPolicy() {
         return lastEnactedPolicy;
+    }
+
+    public Policy getLastEnactedPolicyCard() {
+        return board.getLastEnactedPolicyCard();
+    }
+
+    public List<Policy> getEnactedLiberalPolicies() {
+        return board.getEnactedLiberalPolicies();
+    }
+
+    public List<Policy> getEnactedFascistPolicies() {
+        return board.getEnactedFascistPolicies();
+    }
+
+    public int getLiberalPoliciesToWin() {
+        return board.getLiberalPoliciesToWin();
+    }
+
+    public int getFascistPoliciesToWin() {
+        return board.getFascistPoliciesToWin();
+    }
+
+    public int getMinPoliciesForChancellorVictory() {
+        return board.getMinPoliciesForChancellorVictory();
+    }
+
+    public int getVetoUnlockThreshold() {
+        return board.getVetoUnlockThreshold();
+    }
+
+    public boolean canFascistsWinByElection() {
+        return board.fascistsCanWinByElection();
+    }
+
+    public boolean isVetoUnlocked() {
+        return board.isVetoUnlocked();
     }
 
     public int getDrawSize() {
@@ -153,25 +231,78 @@ public class SecretHitlerGame implements Serializable {
         return didVetoOccurThisTurn;
     }
 
+    public String getActiveBannedChancellor() {
+        return activeBannedChancellor;
+    }
+
+    public String getPendingBannedChancellor() {
+        return pendingBannedChancellor;
+    }
+
+    public String getProtectedPlayer() {
+        return protectedPlayer;
+    }
+
+    public boolean wasLastExecutionBlocked() {
+        return lastExecutionBlocked;
+    }
+
+    public CrisisType getActiveCrisis() {
+        return activeCrisis != null ? activeCrisis : CrisisType.NONE;
+    }
+
+    public CrisisType getPendingCrisis() {
+        return pendingCrisis != null ? pendingCrisis : CrisisType.NONE;
+    }
+
+    /**
+     * Returns the leaked top policy card of the draw pile while {@link CrisisType#PRESS_LEAK}
+     * is active in EPIC mode, or {@code null} otherwise.
+     */
+    public Policy getLeakedTopPolicy() {
+        if (getGameMode() != GameMode.EPIC || getActiveCrisis() != CrisisType.PRESS_LEAK) {
+            return null;
+        }
+        if (draw.isEmpty() && !discard.isEmpty()) {
+            shuffleDiscardIntoDraw();
+        }
+        return draw.isEmpty() ? null : draw.peek(0);
+    }
+
+    /**
+     * Returns how many discards remain for the President during {@code LEGISLATIVE_PRESIDENT}
+     * (normally 1; 2 then 1 during {@link CrisisType#EMERGENCY_DRAW}).
+     */
+    public int getPresidentDiscardsRemaining() {
+        if (state != GameState.LEGISLATIVE_PRESIDENT || legislativePolicies == null) {
+            return 0;
+        }
+        return Math.max(0, legislativePolicies.size() - CHANCELLOR_DRAW_SIZE);
+    }
+
+    /**
+     * Returns a copy of the chronological Libro de Actas history.
+     */
+    public List<RoundRecord> getRoundHistory() {
+        return new ArrayList<>(roundHistory);
+    }
+
     // </editor-fold>
 
-    /////////////////// Constructor
+    /////////////////// Constructors
     // <editor-fold desc="Constructor">
 
     /**
-     * Constructs a new game of Secret Hitler with the given players.
-     * 
-     * @param players the names of the players to add to the game.
-     * @requires there can be no repeat names in {@code players}. The number of
-     *           players must be between MIN_PLAYERS and
-     *           MAX_PLAYERS, inclusive.
-     * @modifies this
-     * @effects initializes the game, setting all player identities and card decks.
-     *          The first player in the provided
-     *          player list is the first president, and the game begins the
-     *          chancellor nomination process.
+     * Constructs a new CLASSIC game of Secret Hitler with the given players.
      */
     public SecretHitlerGame(Collection<String> players) {
+        this(players, GameMode.CLASSIC);
+    }
+
+    /**
+     * Constructs a new game of Secret Hitler with the given players and {@link GameMode}.
+     */
+    public SecretHitlerGame(Collection<String> players, GameMode mode) {
         if (players.size() < MIN_PLAYERS) {
             throw new IllegalArgumentException("There must be at least " + MIN_PLAYERS + " to start the game (only "
                     + players.size() + " provided).");
@@ -179,6 +310,8 @@ public class SecretHitlerGame implements Serializable {
             throw new IllegalArgumentException(
                     "There can be a max of " + MAX_PLAYERS + " in a game (" + players.size() + " provided).");
         }
+
+        this.gameMode = mode != null ? mode : GameMode.CLASSIC;
 
         // Set up the list of players.
         playerList = new ArrayList<>();
@@ -189,13 +322,25 @@ public class SecretHitlerGame implements Serializable {
         random = new Random();
         electionTracker = 0;
         voteMap = new HashMap<>();
+        roundHistory = new ArrayList<>();
+        pendingBannedChancellor = null;
+        activeBannedChancellor = null;
+        protectedPlayer = null;
+        lastExecutionBlocked = false;
+        pendingCrisis = CrisisType.NONE;
+        activeCrisis = CrisisType.NONE;
+        lastTriggeredCrisis = CrisisType.NONE;
+        midgameCrisisTriggered = false;
+        currentRoundPresidentDrawSize = PRESIDENT_DRAW_SIZE;
 
         resetDeck();
         assignRoles();
         electionTracker = 0;
 
-        // Assign a new board based on the number of players.
-        if (playerList.size() <= 6) {
+        // Assign a new board based on game mode and number of players.
+        if (this.gameMode == GameMode.EPIC) {
+            board = new EpicBoard();
+        } else if (playerList.size() <= 6) {
             board = new FiveToSixPlayerBoard();
         } else if (playerList.size() <= 8) {
             board = new SevenToEightPlayerBoard();
@@ -212,6 +357,28 @@ public class SecretHitlerGame implements Serializable {
         round = 1;
     }
 
+    private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        if (this.random == null) {
+            this.random = new Random();
+        }
+        if (this.roundHistory == null) {
+            this.roundHistory = new ArrayList<>();
+        }
+        if (this.pendingCrisis == null) {
+            this.pendingCrisis = CrisisType.NONE;
+        }
+        if (this.activeCrisis == null) {
+            this.activeCrisis = CrisisType.NONE;
+        }
+        if (this.lastTriggeredCrisis == null) {
+            this.lastTriggeredCrisis = CrisisType.NONE;
+        }
+        if (this.currentRoundPresidentDrawSize <= 0) {
+            this.currentRoundPresidentDrawSize = PRESIDENT_DRAW_SIZE;
+        }
+    }
+
     // </editor-fold>
 
     /////////////////// Player Management
@@ -219,9 +386,6 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Checks if the game has a player with the given username.
-     * 
-     * @param username the String username of the player to search for.
-     * @return true iff the player is in the game.
      */
     public boolean hasPlayer(String username) {
         if (username == null) {
@@ -237,20 +401,11 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Gets the list of active players.
-     * 
-     * @return a copy of the list of Players.
      */
     public List<Player> getPlayerList() {
         return new ArrayList<>(playerList);
     }
 
-    /**
-     * Gets the index of a player in the list.
-     * 
-     * @param username the username to search for.
-     * @return the index of the given player in the list. Returns -1 if the player
-     *         was not found.
-     */
     private int indexOfPlayer(String username) {
         for (int i = 0; i < playerList.size(); i++) {
             if (playerList.get(i).getUsername().equals(username)) {
@@ -270,20 +425,19 @@ public class SecretHitlerGame implements Serializable {
     // <editor-fold desc="Game Setup">
 
     /**
-     * Resets the Draw and Discard decks.
-     * 
-     * @effects empties the discard deck, fills the draw deck with a standard card
-     *          count, and shuffles.
+     * Resets the Draw and Discard decks using readable Spanish laws from {@link PolicyCatalog}.
+     * CLASSIC uses 6 Blue / 11 Red (17 cards); EPIC uses 9 Blue / 15 Red (24 cards).
      */
     private void resetDeck() {
         draw = new Deck();
         discard = new Deck();
 
-        for (int i = 0; i < NUM_FASCIST_POLICIES; i++) {
-            draw.add(new Policy(Policy.Type.FASCIST));
-        }
-        for (int i = 0; i < NUM_LIBERAL_POLICIES; i++) {
-            draw.add(new Policy(Policy.Type.LIBERAL));
+        int liberalCount = (getGameMode() == GameMode.EPIC) ? EPIC_NUM_LIBERAL_POLICIES : NUM_LIBERAL_POLICIES;
+        int fascistCount = (getGameMode() == GameMode.EPIC) ? EPIC_NUM_FASCIST_POLICIES : NUM_FASCIST_POLICIES;
+
+        List<Policy> policies = PolicyCatalog.createDeckPolicies(liberalCount, fascistCount, random);
+        for (Policy p : policies) {
+            draw.add(p);
         }
 
         draw.shuffle();
@@ -291,16 +445,6 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Randomly assigns the player roles.
-     * 
-     * @requires the number of players is between 5 and 10, inclusive.
-     * @modifies this
-     * @effects all Players in playerList are assigned either LIBERAL, FASCIST, or
-     *          HITLER.
-     *          The number of each is given by the following table:
-     *          # players: 5 6 7 8 9 10
-     *          # liberals: 3 4 4 5 5 6
-     *          # fascists: 1 1 2 2 3 3
-     *          # hitler: 1 1 1 1 1 1
      */
     private void assignRoles() {
         int players = playerList.size();
@@ -323,7 +467,7 @@ public class SecretHitlerGame implements Serializable {
 
         while (numFascistsToSet > 0) {
             int randomIndex = random.nextInt(players);
-            if (!playerList.get(randomIndex).isFascist()) { // If player has not already been set
+            if (!playerList.get(randomIndex).isFascist()) {
                 playerList.get(randomIndex).setIdentity(Identity.FASCIST);
                 numFascistsToSet--;
             }
@@ -336,20 +480,17 @@ public class SecretHitlerGame implements Serializable {
     // <editor-fold desc="State Management">
 
     /**
-     * Gets the current state of the game.SecretHitlerGame.
-     * 
-     * @return a game.GameState representing the current state of the game.
+     * Gets the current state of the game.
      */
     public GameState getState() {
-        if (board != null) {
+        if (board != null && !hasGameFinished()) {
             checkIfGameOver();
         }
         return state;
     }
 
     /**
-     * Gets the current round number. The round is incremented whenever it's a
-     * new president's turn, starting at 1 at the start of the game.
+     * Gets the current round number, starting at 1.
      */
     public int getRound() {
         return round;
@@ -357,19 +498,18 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Updates the game state if the game ended by policies.
-     * 
-     * @modifies this
-     * @effects sets this.state to the FASCIST_VICTORY_POLICY or
-     *          LIBERAL_VICTORY_POLICY states if the
-     *          win conditions for policies are met.
      */
     private void checkIfGameOver() {
         if (board.isFascistVictory()) {
-            this.lastState = this.state;
-            state = GameState.FASCIST_VICTORY_POLICY;
+            if (state != GameState.FASCIST_VICTORY_POLICY) {
+                this.lastState = this.state;
+                state = GameState.FASCIST_VICTORY_POLICY;
+            }
         } else if (board.isLiberalVictory()) {
-            this.lastState = this.state;
-            state = GameState.LIBERAL_VICTORY_POLICY;
+            if (state != GameState.LIBERAL_VICTORY_POLICY) {
+                this.lastState = this.state;
+                state = GameState.LIBERAL_VICTORY_POLICY;
+            }
         }
     }
 
@@ -385,15 +525,61 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Adds the discard deck to the draw deck and shuffles.
-     * 
-     * @modifies this
-     * @effects Empties the discard pile into the draw pile and shuffles.
      */
     private void shuffleDiscardIntoDraw() {
         while (!discard.isEmpty()) {
             draw.add(discard.remove());
         }
         draw.shuffle();
+    }
+
+    /**
+     * Schedules a random non-NONE crisis for the upcoming round in EPIC mode,
+     * avoiding an immediate repeat of the previous/current crisis.
+     */
+    private void triggerRandomCrisis() {
+        if (getGameMode() != GameMode.EPIC) {
+            return;
+        }
+        List<CrisisType> candidates = new ArrayList<>(ACTIVE_CRISIS_POOL.length);
+        for (CrisisType c : ACTIVE_CRISIS_POOL) {
+            if (c != lastTriggeredCrisis && c != activeCrisis) {
+                candidates.add(c);
+            }
+        }
+        if (candidates.isEmpty()) {
+            for (CrisisType c : ACTIVE_CRISIS_POOL) {
+                if (c != lastTriggeredCrisis) {
+                    candidates.add(c);
+                }
+            }
+        }
+        CrisisType chosen = candidates.get(random.nextInt(candidates.size()));
+        pendingCrisis = chosen;
+        lastTriggeredCrisis = chosen;
+    }
+
+    /** Package-private test hook for deterministic verification of each CrisisType. */
+    void setActiveCrisisForTest(CrisisType crisis) {
+        this.activeCrisis = crisis != null ? crisis : CrisisType.NONE;
+        if (this.activeCrisis == CrisisType.PRESS_LEAK && draw.isEmpty() && !discard.isEmpty()) {
+            shuffleDiscardIntoDraw();
+        }
+    }
+
+    /** Package-private test hook for deterministic board/deck setups in unit tests. */
+    Board getBoardForTest() {
+        return board;
+    }
+
+    /** Package-private test hook to inspect/seed draw deck in unit tests. */
+    Deck getDrawDeckForTest() {
+        return draw;
+    }
+
+    /** Package-private test hook to inspect/seed discard deck in unit tests. */
+    Deck getDiscardDeckForTest() {
+        return discard;
     }
 
     // </editor-fold>
@@ -404,53 +590,96 @@ public class SecretHitlerGame implements Serializable {
     public int getLivingPlayerCount() {
         int numLivingPlayers = 0;
         for (Player player : playerList) {
-            if (player.isAlive())
+            if (player.isAlive()) {
                 numLivingPlayers++;
+            }
         }
         return numLivingPlayers;
     }
 
+    private boolean passesBaseChancellorRules(String username) {
+        if (username == null || !hasPlayer(username)) {
+            return false;
+        }
+        if (!getPlayer(username).isAlive()) {
+            return false;
+        }
+        if (username.equals(currentPresident)) {
+            return false;
+        }
+        if (getActiveCrisis() != CrisisType.TERM_AMNESTY) {
+            int numLivingPlayers = getLivingPlayerCount();
+            if (username.equals(lastChancellor) || (username.equals(lastPresident) && numLivingPlayers > 5)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns whether {@code username} is currently eligible to be nominated as Chancellor,
+     * honoring term limits (skipped under {@link CrisisType#TERM_AMNESTY}) and
+     * {@code activeBannedChancellor} (with deadlock-prevention fallback if no other candidate exists).
+     */
+    public boolean isEligibleChancellor(String username) {
+        if (!passesBaseChancellorRules(username)) {
+            return false;
+        }
+        if (activeBannedChancellor != null && username.equals(activeBannedChancellor)) {
+            for (Player p : playerList) {
+                String other = p.getUsername();
+                if (!other.equals(activeBannedChancellor) && passesBaseChancellorRules(other)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns the list of living players eligible to be nominated as Chancellor right now.
+     */
+    public List<String> getEligibleChancellors() {
+        List<String> eligible = new ArrayList<>();
+        for (Player p : playerList) {
+            if (isEligibleChancellor(p.getUsername())) {
+                eligible.add(p.getUsername());
+            }
+        }
+        return eligible;
+    }
+
     /**
      * Selects the chancellor for the current legislation.
-     * 
-     * @param username username of the chancellor to elect.
-     * @throws IllegalStateException    if the state is not
-     *                                  {@code CHANCELLOR_SELECTION}.
-     * @throws IllegalArgumentException if the player named {@code username} was the
-     *                                  last elected chancellor, if
-     *                                  there are >5 players and they are the last
-     *                                  elected president, if the player is dead,
-     *                                  or if the player does not exist.
-     * @modifies this
-     * @effects the current chancellor is set to the player named {@code username}.
-     *          The game state is set to be in
-     *          CHANCELLOR_VOTING.
      */
     public void nominateChancellor(String username) {
         int numLivingPlayers = getLivingPlayerCount();
 
         if (getState() != GameState.CHANCELLOR_NOMINATION) {
             throw new IllegalStateException("Cannot elect a chancellor now (invalid state).");
-        } else if (username.equals(lastChancellor) || (username.equals(lastPresident) && numLivingPlayers > 5)) {
-            throw new IllegalArgumentException("Cannot elect chancellor that was previously in office.");
-        } else if (!hasPlayer(username)) {
+        } else if (username == null || !hasPlayer(username)) {
             throw new IllegalArgumentException("Player " + username + " does not exist.");
         } else if (!getPlayer(username).isAlive()) {
             throw new IllegalArgumentException("Player " + username + " is dead and cannot be elected for chancellor.");
         } else if (username.equals(currentPresident)) {
             throw new IllegalArgumentException("President cannot choose themselves as chancellor.");
+        } else if (getActiveCrisis() != CrisisType.TERM_AMNESTY
+                && (username.equals(lastChancellor) || (username.equals(lastPresident) && numLivingPlayers > 5))) {
+            throw new IllegalArgumentException("Cannot elect chancellor that was previously in office.");
+        } else if (activeBannedChancellor != null && username.equals(activeBannedChancellor)
+                && !isEligibleChancellor(username)) {
+            throw new IllegalArgumentException("Player " + username + " is banned from being chancellor this round.");
         }
 
-        didElectionTrackerAdvance = false; // reset the election tracker
+        didElectionTrackerAdvance = false;
         currentChancellor = username;
         this.lastState = this.state;
-        state = GameState.CHANCELLOR_VOTING; // exits the previous state.
-        voteMap = new HashMap<>(); // initializes a new map for voting.
+        state = GameState.CHANCELLOR_VOTING;
+        voteMap = new HashMap<>();
     }
 
     /**
-     * Returns whether the given player has voted yet during the currently
-     * open voting round.
+     * Returns whether the given player has voted yet during the currently open voting round.
      */
     public boolean hasPlayerVoted(String username) {
         return voteMap.containsKey(username);
@@ -458,26 +687,6 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Registers a vote for chancellor from a given player.
-     * 
-     * @param username the name of the player giving the vote.
-     * @param vote     the vote of the player (true = ja, false = nein).
-     * @throws IllegalArgumentException if the Player with name {@code username} is
-     *                                  not in the game.
-     * @throws IllegalStateException    if the Player with name {@code username} has
-     *                                  already voted, or if the game is not
-     *                                  in the voting ({@code CHANCELLOR_VOTING})
-     *                                  state.
-     * @modifies this
-     * @effects registers the given vote. If all players have voted, determines
-     *          whether the vote passed.
-     *          If the vote passed, the state advances to
-     *          {@code LEGISLATIVE_PRESIDENT}. (unless the chancellor is Hitler
-     *          and three fascist policies have been passed, in which case the state
-     *          advances to {@code FASCIST_VICTORY_ELECTION.}
-     *          If the vote did not pass, advances the election tracker by 1. If the
-     *          election tracker reaches its max,
-     *          immediately enacts the top policy on the pile and handles state
-     *          progression.
      */
     public void registerVote(String username, boolean vote) {
         if (!hasPlayer(username)) {
@@ -498,25 +707,25 @@ public class SecretHitlerGame implements Serializable {
         for (Player player : playerList) {
             String playerName = player.getUsername();
 
-            if (player.isAlive()) { // only account for
+            if (player.isAlive()) {
                 if (voteMap.containsKey(playerName)) {
                     totalVotes += 1;
-                    if (voteMap.get(playerName)) { // player voted yes
+                    if (voteMap.get(playerName)) {
                         totalYesVotes += 1;
                     }
                 } else {
-                    allPlayersHaveVoted = false; // Player vote not accounted for
+                    allPlayersHaveVoted = false;
                 }
             }
         }
 
         if (allPlayersHaveVoted) {
-            if (((float) totalYesVotes / (float) totalVotes) > VOTING_CUTOFF) { // vote passed successfully
+            if (((float) totalYesVotes / (float) totalVotes) > VOTING_CUTOFF) { // vote passed
                 lastChancellor = currentChancellor;
                 lastPresident = currentPresident;
                 if (getPlayer(currentChancellor).isHitler() && board.fascistsCanWinByElection()) {
                     this.lastState = this.state;
-                    state = GameState.FASCIST_VICTORY_ELECTION; // Fascists won by electing Hitler: game ends.
+                    state = GameState.FASCIST_VICTORY_ELECTION;
                 } else {
                     startLegislativeSession();
                 }
@@ -527,22 +736,14 @@ public class SecretHitlerGame implements Serializable {
     }
 
     /**
-     * Returns a map representing what each player voted.
-     * 
-     * @return a map, where the keys are the usernames and the booleans are the vote
-     *         (yes/no) of the player.
+     * Returns a copy of the vote map for the current/most recent election.
      */
     public Map<String, Boolean> getVotes() {
-        return new HashMap<>(voteMap); // making a copy of the votes so that they cannot be externally modified
+        return new HashMap<>(voteMap);
     }
 
     /**
-     * Advances the election tracker and enacts a policy if needed.
-     * 
-     * @modifies this
-     * @effects If the tracker < 2, advances the tracker by 1.
-     *          If the tracker == 2, rests the tracker to 0 and enacts the first
-     *          policy on the top of the draw pile.
+     * Advances the election tracker and enacts a policy by chaos if needed.
      */
     private void advanceElectionTracker() {
         didElectionTrackerAdvance = true;
@@ -553,11 +754,22 @@ public class SecretHitlerGame implements Serializable {
             }
             Policy newPolicy = draw.remove();
             board.enactPolicy(newPolicy);
-            // Note that the newPolicy is NOT added back to the discard pile.
-            electionTracker = 0; // Reset
+            electionTracker = 0;
+
+            roundHistory.add(new RoundRecord(
+                    round,
+                    currentPresident,
+                    currentChancellor,
+                    newPolicy,
+                    true,
+                    voteMap,
+                    PRESIDENT_DRAW_SIZE));
 
             onEnactPolicy(newPolicy.getType());
         } else {
+            if (getGameMode() == GameMode.EPIC && electionTracker == 2) {
+                triggerRandomCrisis();
+            }
             concludePresidentialActions();
         }
     }
@@ -566,67 +778,58 @@ public class SecretHitlerGame implements Serializable {
 
     /////////////////// President Management
     // <editor-fold desc="President Management">
-    /**
-     * Called when the president's actions are over.
-     * 
-     * @modifies this
-     * @effects advances the state to {@code POST_LEGISLATIVE}.
-     */
+
     private void concludePresidentialActions() {
         this.lastState = this.state;
         this.state = GameState.POST_LEGISLATIVE;
     }
 
     /**
-     * Called to end the current's president term.
-     * 
-     * @throws IllegalStateException if the state is not {@code POST_LEGISLATIVE}.
-     * @modifies this
-     * @effects advances the state to {@code CHANCELLOR_NOMINATION} and updates the
-     *          current president.
-     *          If the PRESIDENTIAL_POWER_ELECTION power was activated, sets the
-     *          next president to the elected.
-     *          If the election round finished, returns to the next player in the
-     *          normal round ordering.
-     *          Otherwise, chooses the next eligible (alive) player in the ordering
-     *          to become president.
+     * Called to end the current president's term and start the next round.
      */
     public void endPresidentialTerm() {
         if (this.state != GameState.POST_LEGISLATIVE) {
             throw new IllegalStateException();
         }
 
-        if (electedPresident != null) { // If the PRESIDENTIAL_POWER_ELECTION was active, chooses the elected president.
+        if (electedPresident != null) {
             currentPresident = electedPresident;
             electedPresident = null;
-        } else if (nextPresident != null) { // Once the PRESIDENTIAL_POWER_ELECTION round concludes, returns to the
-                                            // normal order.
+        } else if (nextPresident != null) {
             currentPresident = nextPresident;
             while (!getPlayer(currentPresident).isAlive()) {
-                // Advance to the next president
                 int presIndex = indexOfPlayer(currentPresident);
-                List<Player> playerList = getPlayerList();
-                int nextPresIndex = (presIndex + 1) % playerList.size(); // Loops to 0 if last president killed
-                currentPresident = playerList.get(nextPresIndex).getUsername();
+                List<Player> players = getPlayerList();
+                int nextPresIndex = (presIndex + 1) % players.size();
+                currentPresident = players.get(nextPresIndex).getUsername();
             }
             nextPresident = null;
-        } else { // advance the presidency
-            // Advance presidency:
+        } else {
             currentPresident = getNextActivePlayer(currentPresident);
         }
+
+        // Promote per-round EPIC statuses (ban lasts 1 full round; crisis lasts 1 full round)
+        activeBannedChancellor = pendingBannedChancellor;
+        pendingBannedChancellor = null;
+        lastExecutionBlocked = false;
+
+        if (getGameMode() == GameMode.EPIC) {
+            activeCrisis = pendingCrisis != null ? pendingCrisis : CrisisType.NONE;
+            pendingCrisis = CrisisType.NONE;
+            if (activeCrisis == CrisisType.PRESS_LEAK && draw.isEmpty() && !discard.isEmpty()) {
+                shuffleDiscardIntoDraw();
+            }
+        } else {
+            activeCrisis = CrisisType.NONE;
+            pendingCrisis = CrisisType.NONE;
+        }
+
         currentChancellor = null;
         this.lastState = this.state;
         this.state = GameState.CHANCELLOR_NOMINATION;
         this.round++;
     }
 
-    /**
-     * Finds the next active, living player in order.
-     * 
-     * @param player the player to find the next active player from.
-     * @return the username of the next player in order. Returns null if no player
-     *         was found.
-     */
     private String getNextActivePlayer(String player) {
         for (int i = 1; i < playerList.size(); i++) {
             int index = (i + indexOfPlayer(player)) % playerList.size();
@@ -642,79 +845,59 @@ public class SecretHitlerGame implements Serializable {
     /////////////////// Legislative Session
     // <editor-fold desc="Legislative Session">
 
-    /**
-     * Starts the legislative session.
-     * Sets the available policies and the game state.
-     */
     private void startLegislativeSession() {
-        // Action may be triggered more than once in failure states,
-        // so only update lastState once
         if (this.state != this.lastState && this.state != GameState.LEGISLATIVE_PRESIDENT) {
             this.lastState = this.state;
-            state = GameState.LEGISLATIVE_PRESIDENT; // Legislative session begins.
+            state = GameState.LEGISLATIVE_PRESIDENT;
         }
 
-        if (draw.getSize() < MIN_DRAW_DECK_SIZE) {
+        int drawCount = (getGameMode() == GameMode.EPIC && getActiveCrisis() == CrisisType.EMERGENCY_DRAW)
+                ? EMERGENCY_PRESIDENT_DRAW_SIZE
+                : PRESIDENT_DRAW_SIZE;
+        int requiredDeckSize = Math.max(MIN_DRAW_DECK_SIZE, drawCount);
+        if (draw.getSize() < requiredDeckSize) {
             shuffleDiscardIntoDraw();
         }
 
-        legislativePolicies = new ArrayList<>();
-        for (int i = 0; i < PRESIDENT_DRAW_SIZE; i++) {
+        currentRoundPresidentDrawSize = drawCount;
+        legislativePolicies = new ArrayList<>(drawCount);
+        for (int i = 0; i < drawCount; i++) {
             legislativePolicies.add(draw.remove());
         }
     }
 
     /**
      * Gets the legislative choices available for the President.
-     * 
-     * @throws IllegalStateException if called when the state is not
-     *                               {@code LEGISLATIVE_PRESIDENT} or if an
-     *                               incorrect
-     *                               number of policies is available.
-     * @return a list of policies (size of {@code this.PRESIDENT_DRAW_SIZE})
-     *         representing the available choices.
      */
     public List<Policy> getPresidentLegislativeChoices() {
         if (state != GameState.LEGISLATIVE_PRESIDENT) {
             throw new IllegalStateException(
                     "Cannot get President legislative choices when not in legislative session.");
         }
-        return new ArrayList<>(legislativePolicies); // makes a copy of the legislative policies
+        return new ArrayList<>(legislativePolicies);
     }
 
     /**
-     * Discards the Policy in the list of presidential policy options.
-     * 
-     * @param index the index of the policy in the list of legislative choices to
-     *              enact.
-     * @throws IllegalStateException     if called when the state is not
-     *                                   {@code LEGISLATIVE_PRESIDENT}.
-     * @throws IndexOutOfBoundsException if index is outside of range [0, 2]
-     *                                   (inclusive).
-     * @modifies this
-     * @effects adds the card in the policy list at index {@code index} to the
-     *          discard deck.
-     *          Advances state to the {@code LEGISLATIVE_CHANCELLOR} state.
+     * Discards a Policy from the president's hand.
+     * During {@link CrisisType#EMERGENCY_DRAW} (4 cards drawn), stays in
+     * {@code LEGISLATIVE_PRESIDENT} after the first discard (4 -> 3) and advances
+     * to {@code LEGISLATIVE_CHANCELLOR} after the second discard (3 -> 2).
      */
     public void presidentDiscardPolicy(int index) {
         if (state != GameState.LEGISLATIVE_PRESIDENT) {
             throw new IllegalStateException("Cannot discard a policy from the president's hand in this state.");
-        } else if (index < 0 || index >= PRESIDENT_DRAW_SIZE) {
+        } else if (index < 0 || index >= legislativePolicies.size()) {
             throw new IndexOutOfBoundsException("Cannot discard policy at the index " + index + "");
         }
         discard.add(legislativePolicies.remove(index));
-        this.lastState = this.state;
-        state = GameState.LEGISLATIVE_CHANCELLOR;
+        if (legislativePolicies.size() <= CHANCELLOR_DRAW_SIZE) {
+            this.lastState = this.state;
+            state = GameState.LEGISLATIVE_CHANCELLOR;
+        }
     }
 
     /**
      * Gets the legislative choices available for the Chancellor.
-     * 
-     * @throws IllegalStateException if called when the state is not
-     *                               {@code LEGISLATIVE_CHANCELLOR} or
-     *                               {@code LEGISLATIVE_PRESIDENT_VETO}.
-     * @return a list of policies (size of {@code this.CHANCELLOR_DRAW_SIZE})
-     *         representing the available choices.
      */
     public List<Policy> getChancellorLegislativeChoices() {
         if (getState() != GameState.LEGISLATIVE_CHANCELLOR && getState() != GameState.LEGISLATIVE_PRESIDENT_VETO) {
@@ -730,19 +913,7 @@ public class SecretHitlerGame implements Serializable {
     }
 
     /**
-     * Enacts the Policy in the list of chancellor policy options.
-     * 
-     * @param index the index of the policy in the list of legislative choices to
-     *              enact.
-     * @throws IllegalStateException     if called when the state is not
-     *                                   {@code LEGISLATIVE_CHANCELLOR}.
-     * @throws IndexOutOfBoundsException if index is outside of range [0, 2]
-     *                                   (inclusive).
-     * @modifies this
-     * @effects enacts the policy at index {@code index} and discards the remaining
-     *          card.
-     *          Advances state to any relevant presidential powers, otherwise,
-     *          advances to state {@code POST_LEGISLATIVE}.
+     * Enacts the Policy at {@code index} in the chancellor's hand and discards the other.
      */
     public void chancellorEnactPolicy(int index) {
         if (getState() != GameState.LEGISLATIVE_CHANCELLOR) {
@@ -753,27 +924,31 @@ public class SecretHitlerGame implements Serializable {
 
         Policy newPolicy = legislativePolicies.remove(index);
         board.enactPolicy(newPolicy);
-        discard.add(legislativePolicies.remove(0)); // Discard last remaining Policy
-        didVetoOccurThisTurn = false; // Reset because we have moved past chancellor stage
+        discard.add(legislativePolicies.remove(0));
+        didVetoOccurThisTurn = false;
+
+        roundHistory.add(new RoundRecord(
+                round,
+                currentPresident,
+                currentChancellor,
+                newPolicy,
+                false,
+                voteMap,
+                currentRoundPresidentDrawSize));
+
         onEnactPolicy(newPolicy.getType());
     }
 
     /**
      * Marks the chancellor as having vetoed the current policy agenda.
-     * 
-     * @throws IllegalStateException if called when the state is not
-     *                               {@code LEGISLATIVE_CHANCELLOR}
-     * @modifies this
-     * @effects advances the state to {@code LEGISLATIVE_PRESIDENT_VETO} and awaits
-     *          the president's approval.
      */
     public void chancellorVeto() {
         if (getState() != GameState.LEGISLATIVE_CHANCELLOR) {
             throw new IllegalStateException("Cannot veto in state " + getState().toString());
-        } else if (board.getNumFascistPolicies() != 5) {
+        } else if (!board.isVetoUnlocked()) {
             throw new IllegalStateException(
-                    "Cannot veto when there are less than 5 fascist policies enacted (currently "
-                            + board.getNumFascistPolicies() + ")");
+                    "Cannot veto when there are fewer than " + board.getVetoUnlockThreshold()
+                            + " fascist policies enacted (currently " + board.getNumFascistPolicies() + ")");
         } else if (didVetoOccurThisTurn()) {
             throw new IllegalStateException("Cannot veto again once veto is denied.");
         }
@@ -783,49 +958,27 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Handles the president's response to an initiated veto.
-     * 
-     * @param response is the president's vote (true = veto accepted, false = veto
-     *                 denied)
-     * @throws IllegalStateException if called when the state is not
-     *                               {@code LEGISLATIVE_PRESIDENT_VETO}
-     * @modifies this
-     * @effects If the veto is denied ({@code response} = false), then the game
-     *          returns to the chancellor's decision
-     *          (state = LEGISLATIVE_CHANCELLOR).
-     *          If the veto is approved ({@code response} = true), then the game
-     *          advances the election tracker. If the
-     *          tracker is at MAX_FAILED_ELECTIONS, enacts the first policy on top
-     *          of the draw deck and carries out
-     *          any consequences of the policy.
      */
     public void presidentialVeto(boolean response) {
         if (state != GameState.LEGISLATIVE_PRESIDENT_VETO) {
             throw new IllegalStateException(
                     "Cannot get president veto input during state " + getState().toString() + "");
         }
-        if (response) { // veto was approved, advance election tracker
-            // Empty legislative back into discard pile
+        if (response) {
             while (!legislativePolicies.isEmpty()) {
                 discard.add(legislativePolicies.remove(0));
             }
             advanceElectionTracker();
             didVetoOccurThisTurn = false;
-        } else { // veto was denied, return to chancellor selection
+        } else {
             this.lastState = this.state;
             state = GameState.LEGISLATIVE_CHANCELLOR;
         }
     }
 
     /**
-     * Called AFTER a policy has been enacted, and sets the state according to any
-     * consequences.
-     * 
-     * @modifies this
-     * @effects sets the state to handle any presidential powers that arise.
-     *          Otherwise, state is set to {@code CHANCELLOR_SELECTION}.
-     *          Also handles reshuffling the discard into the draw deck when there
-     *          are insufficient cards for a hand,
-     *          and resets the election tracker to 0.
+     * Called AFTER a policy has been enacted; updates deck, triggers midgame crisis (EPIC),
+     * checks victory, and routes to any activated presidential power.
      */
     private void onEnactPolicy(Policy.Type policyType) {
         electionTracker = 0;
@@ -835,10 +988,22 @@ public class SecretHitlerGame implements Serializable {
             shuffleDiscardIntoDraw();
         }
 
+        if (getGameMode() == GameMode.EPIC && !midgameCrisisTriggered) {
+            int totalEnacted = board.getNumLiberalPolicies() + board.getNumFascistPolicies();
+            if (totalEnacted >= 4) {
+                midgameCrisisTriggered = true;
+                triggerRandomCrisis();
+            }
+        }
+
+        if (board.isFascistVictory() || board.isLiberalVictory()) {
+            checkIfGameOver();
+            return;
+        }
+
         if (didElectionTrackerAdvance()) {
-            // Ignore any presidential powers and skip to the post-legislative state.
+            this.lastState = this.state;
             state = GameState.POST_LEGISLATIVE;
-            // Reset the term limits (last chancellor and president)
             lastChancellor = null;
             lastPresident = null;
             return;
@@ -858,9 +1023,116 @@ public class SecretHitlerGame implements Serializable {
             case INVESTIGATE:
                 state = GameState.PRESIDENTIAL_POWER_INVESTIGATE;
                 break;
+            case BAN_CHANCELLOR:
+                state = GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR;
+                break;
+            case BLUE_AUDIT:
+                state = GameState.PRESIDENTIAL_POWER_BLUE_AUDIT;
+                break;
+            case BLUE_IMMUNITY:
+                state = GameState.PRESIDENTIAL_POWER_BLUE_IMMUNITY;
+                break;
             case NONE:
+            default:
                 state = GameState.POST_LEGISLATIVE;
                 break;
+        }
+    }
+
+    // </editor-fold>
+
+    /////////////////// Libro de Actas Declarations
+    // <editor-fold desc="Declarations">
+
+    /**
+     * Returns whether {@code username} may submit a Libro de Actas declaration right now.
+     * True in {@code POST_LEGISLATIVE} for the current President or Chancellor if the latest
+     * record belongs to this round, was not enacted by chaos, and they have not declared yet.
+     */
+    public boolean canPlayerDeclare(String username) {
+        if (username == null || state != GameState.POST_LEGISLATIVE || roundHistory.isEmpty()) {
+            return false;
+        }
+        RoundRecord latest = roundHistory.get(roundHistory.size() - 1);
+        if (latest.isByChaos() || latest.getRound() != this.round) {
+            return false;
+        }
+        if (username.equals(latest.getPresident())) {
+            return latest.getPresidentClaim() == null;
+        }
+        if (username.equals(latest.getChancellor())) {
+            return latest.getChancellorClaim() == null;
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether either the President or Chancellor can still submit a declaration
+     * in the current {@code POST_LEGISLATIVE} phase.
+     */
+    public boolean hasAnyPendingDeclaration() {
+        if (state != GameState.POST_LEGISLATIVE || roundHistory.isEmpty()) {
+            return false;
+        }
+        RoundRecord latest = roundHistory.get(roundHistory.size() - 1);
+        if (latest.isByChaos() || latest.getRound() != this.round) {
+            return false;
+        }
+        return latest.getPresidentClaim() == null || latest.getChancellorClaim() == null;
+    }
+
+    /**
+     * Records a hand declaration from the President or Chancellor for the latest non-chaos
+     * legislative enactment and automatically computes contradiction detection.
+     */
+    public void registerDeclaration(String playerName, String claim) {
+        if (playerName == null || !hasPlayer(playerName)) {
+            throw new IllegalArgumentException("El jugador '" + playerName + "' no pertenece a la partida.");
+        }
+        if (roundHistory.isEmpty()) {
+            throw new IllegalStateException("Aún no hay leyes promulgadas para declarar.");
+        }
+        boolean allowedState = state == GameState.POST_LEGISLATIVE
+                || state == GameState.PRESIDENTIAL_POWER_PEEK
+                || state == GameState.PRESIDENTIAL_POWER_INVESTIGATE
+                || state == GameState.PRESIDENTIAL_POWER_EXECUTION
+                || state == GameState.PRESIDENTIAL_POWER_ELECTION
+                || state == GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR
+                || state == GameState.PRESIDENTIAL_POWER_BLUE_AUDIT
+                || state == GameState.PRESIDENTIAL_POWER_BLUE_IMMUNITY;
+        if (!allowedState) {
+            throw new IllegalStateException("No se puede declarar cartas en el estado " + state + ".");
+        }
+
+        RoundRecord latest = roundHistory.get(roundHistory.size() - 1);
+        if (latest.isByChaos() || latest.getRound() != this.round) {
+            throw new IllegalStateException("No hay una promulgación gubernamental activa para declarar en esta ronda.");
+        }
+
+        int[] counts = RoundRecord.parseClaimCounts(claim);
+        int totalCards = counts[0] + counts[1];
+        String normalizedClaim = RoundRecord.formatClaim(counts[0], counts[1]);
+
+        if (playerName.equals(latest.getPresident())) {
+            if (latest.getPresidentClaim() != null) {
+                throw new IllegalStateException("El presidente ya registró su declaración en esta ronda.");
+            }
+            if (totalCards != latest.getPresidentDrawSize()) {
+                throw new IllegalArgumentException("El presidente debe declarar exactamente "
+                        + latest.getPresidentDrawSize() + " cartas.");
+            }
+            latest.setPresidentClaim(normalizedClaim);
+        } else if (playerName.equals(latest.getChancellor())) {
+            if (latest.getChancellorClaim() != null) {
+                throw new IllegalStateException("El canciller ya registró su declaración en esta ronda.");
+            }
+            if (totalCards != CHANCELLOR_DRAW_SIZE) {
+                throw new IllegalArgumentException("El canciller debe declarar exactamente "
+                        + CHANCELLOR_DRAW_SIZE + " cartas.");
+            }
+            latest.setChancellorClaim(normalizedClaim);
+        } else {
+            throw new IllegalArgumentException("Solo el presidente o el canciller de esta ronda pueden declarar.");
         }
     }
 
@@ -870,17 +1142,16 @@ public class SecretHitlerGame implements Serializable {
     // <editor-fold desc="Presidential Powers">
 
     /**
-     * Gets the preview of the top 3 cards of the deck during the
-     * {@code PRESIDENTIAL_POWER_PEEK} state.
-     * 
-     * @throws IllegalStateException if called when state is not
-     *                               {@code PRESIDENTIAL_POWER_PEEK}.
-     * @return a size-3 list of Policies, where index 0 is the top of the stack.
+     * Gets the preview of the top 3 cards of the deck during {@code PRESIDENTIAL_POWER_PEEK}.
      */
     public List<Policy> getPeek() {
         if (state != GameState.PRESIDENTIAL_POWER_PEEK) {
             throw new IllegalStateException("Cannot peek when the power is not active.");
-        } else if (draw.getSize() < 3) {
+        }
+        if (draw.getSize() < 3 && !discard.isEmpty()) {
+            shuffleDiscardIntoDraw();
+        }
+        if (draw.getSize() < 3) {
             throw new IllegalStateException("Insufficient cards in the draw deck.");
         }
         List<Policy> policies = new ArrayList<>();
@@ -892,27 +1163,16 @@ public class SecretHitlerGame implements Serializable {
 
     /**
      * Ends the {@code PRESIDENTIAL_POWER_PEEK} state.
-     * 
-     * @throws IllegalStateException if called when state is not
-     *                               {@code PRESIDENTIAL_POWER_PEEK}.
-     * @effects Advances the state to {@code POST_LEGISLATIVE}.
      */
     public void endPeek() {
+        if (state != GameState.PRESIDENTIAL_POWER_PEEK) {
+            throw new IllegalStateException("Cannot end peek when the power is not active.");
+        }
         concludePresidentialActions();
     }
 
     /**
      * Investigates the party identity of a given player.
-     * 
-     * @param username the username of the player to investigate.
-     * @throws IllegalStateException    if called when state is not
-     *                                  {@code PRESIDENTIAL_POWER_INVESTIGATE}.
-     * @throws IllegalArgumentException if the player is not alive, is not in the
-     *                                  game, or has been investigated previously.
-     * @return the party membership of the player. If the player is fascist or
-     *         Hitler, returns Identity.FASCIST.
-     *         if the player is liberal, returns Identity.LIBERAL.
-     *         Once called, advances the state of the game to POST_LEGISLATIVE.
      */
     public Identity investigatePlayer(String username) {
         if (state != GameState.PRESIDENTIAL_POWER_INVESTIGATE) {
@@ -926,7 +1186,7 @@ public class SecretHitlerGame implements Serializable {
         }
 
         target = username;
-        getPlayer(username).investigate(); // sets a flag that this player has been investigated.
+        getPlayer(username).investigate();
         concludePresidentialActions();
 
         if (getPlayer(username).isFascist()) {
@@ -937,19 +1197,7 @@ public class SecretHitlerGame implements Serializable {
     }
 
     /**
-     * Executes a given player.
-     * 
-     * @param username the username of the player to execute.
-     * @throws IllegalStateException    if called when state is not
-     *                                  {@code PRESIDENTIAL_POWER_EXECUTION}.
-     * @throws IllegalArgumentException if the player is already dead or is not in
-     *                                  the game.
-     * @modifies this
-     * @effects The specified player is marked as not alive.
-     *          If they were Hitler, advances the state of the game to
-     *          LIBERAL_VICTORY_EXECUTION.
-     *          Otherwise, once called, advances the state of the game to
-     *          POST_LEGISLATIVE.
+     * Executes a given player, unless they are shielded by {@code BLUE_IMMUNITY}.
      */
     public void executePlayer(String username) {
         if (state != GameState.PRESIDENTIAL_POWER_EXECUTION) {
@@ -959,13 +1207,21 @@ public class SecretHitlerGame implements Serializable {
         }
 
         Player playerToKill = getPlayer(username);
-        target = username;
         if (!playerToKill.isAlive()) {
             throw new IllegalArgumentException("Cannot execute " + username + " because they are not alive.");
         }
 
+        target = username;
+        if (username.equals(protectedPlayer)) {
+            protectedPlayer = null;
+            lastExecutionBlocked = true;
+            concludePresidentialActions();
+            return;
+        }
+
+        lastExecutionBlocked = false;
         playerToKill.kill();
-        if (playerToKill.isHitler()) { // game ends and liberals win.
+        if (playerToKill.isHitler()) {
             this.lastState = this.state;
             state = GameState.LIBERAL_VICTORY_EXECUTION;
         } else {
@@ -974,18 +1230,7 @@ public class SecretHitlerGame implements Serializable {
     }
 
     /**
-     * Sets the next president through the Election power.
-     * 
-     * @param username the username of the player to become president next.
-     * @throws IllegalStateException    if called when state is not
-     *                                  {@code PRESIDENTIAL_POWER_ELECTION}.
-     * @throws IllegalArgumentException if the player is dead or is not in the game.
-     * @modifies this
-     * @effects The specified player becomes the next president.
-     *          After the completion of their term, the presidency returns to the
-     *          next president
-     *          in the normal rotation order.
-     *          Once called, advances the state to POST_LEGISLATIVE.
+     * Sets the next president through the Special Election power.
      */
     public void electNextPresident(String username) {
         if (state != GameState.PRESIDENTIAL_POWER_ELECTION) {
@@ -994,19 +1239,102 @@ public class SecretHitlerGame implements Serializable {
             throw new IllegalArgumentException("Player " + username + " does not exist.");
         } else if (!getPlayer(username).isAlive()) {
             throw new IllegalArgumentException("Cannot elect " + username + " because they are not alive.");
+        } else if (this.currentPresident.equals(username)) {
+            throw new IllegalArgumentException("President cannot elect themselves during a special election.");
         }
 
         target = username;
         nextPresident = getNextActivePlayer(currentPresident);
-
-        if (this.currentPresident.equals(target)) {
-            throw new IllegalArgumentException("President cannot elect themselves during a special election.");
-        }
-
         electedPresident = username;
         concludePresidentialActions();
     }
 
-    // </editor-fold>
+    /**
+     * Bans a living player from being nominated as Chancellor during the entire next round.
+     */
+    public void banChancellor(String username) {
+        if (state != GameState.PRESIDENTIAL_POWER_BAN_CHANCELLOR) {
+            throw new IllegalStateException("Cannot ban a chancellor when the power is not active.");
+        } else if (!hasPlayer(username)) {
+            throw new IllegalArgumentException("Player " + username + " does not exist.");
+        } else if (!getPlayer(username).isAlive()) {
+            throw new IllegalArgumentException("Cannot ban " + username + " because they are not alive.");
+        } else if (this.currentPresident.equals(username)) {
+            throw new IllegalArgumentException("President cannot ban themselves.");
+        }
 
+        target = username;
+        pendingBannedChancellor = username;
+        concludePresidentialActions();
+    }
+
+    /**
+     * Returns the top 2 cards of the draw pile during {@code PRESIDENTIAL_POWER_BLUE_AUDIT}.
+     * Reshuffles discard into draw first if fewer than 3 cards remain in draw.
+     */
+    public List<Policy> getBlueAuditCards() {
+        if (state != GameState.PRESIDENTIAL_POWER_BLUE_AUDIT) {
+            throw new IllegalStateException("Cannot audit deck when the power is not active.");
+        }
+        if (draw.getSize() < MIN_DRAW_DECK_SIZE && !discard.isEmpty()) {
+            shuffleDiscardIntoDraw();
+        }
+        if (draw.getSize() < BLUE_AUDIT_SIZE) {
+            throw new IllegalStateException("Insufficient cards in the draw deck for blue audit.");
+        }
+        List<Policy> cards = new ArrayList<>(BLUE_AUDIT_SIZE);
+        cards.add(draw.peek(0));
+        cards.add(draw.peek(1));
+        return cards;
+    }
+
+    /**
+     * Resolves {@code PRESIDENTIAL_POWER_BLUE_AUDIT}:
+     * {@code 0} or {@code 1} removes that card from the top 2 of draw into discard;
+     * {@code -1} keeps both cards on top in their current order.
+     */
+    public void resolveBlueAudit(int discardIndex) {
+        if (state != GameState.PRESIDENTIAL_POWER_BLUE_AUDIT) {
+            throw new IllegalStateException("Cannot resolve blue audit when the power is not active.");
+        }
+        if (draw.getSize() < MIN_DRAW_DECK_SIZE && !discard.isEmpty()) {
+            shuffleDiscardIntoDraw();
+        }
+        if (draw.getSize() < BLUE_AUDIT_SIZE) {
+            throw new IllegalStateException("Insufficient cards in the draw deck for blue audit.");
+        }
+        if (discardIndex < -1 || discardIndex >= BLUE_AUDIT_SIZE) {
+            throw new IllegalArgumentException("Invalid blue audit choice: " + discardIndex + " (expected -1, 0, or 1).");
+        }
+
+        if (discardIndex == 0) {
+            discard.add(draw.remove());
+        } else if (discardIndex == 1) {
+            Policy top = draw.remove();
+            Policy second = draw.remove();
+            discard.add(second);
+            draw.add(top);
+        }
+        concludePresidentialActions();
+    }
+
+    /**
+     * Grants Constitutional Shield immunity to any living player (including self),
+     * blocking the next execution targeting that player.
+     */
+    public void grantImmunity(String username) {
+        if (state != GameState.PRESIDENTIAL_POWER_BLUE_IMMUNITY) {
+            throw new IllegalStateException("Cannot grant immunity when the power is not active.");
+        } else if (!hasPlayer(username)) {
+            throw new IllegalArgumentException("Player " + username + " does not exist.");
+        } else if (!getPlayer(username).isAlive()) {
+            throw new IllegalArgumentException("Cannot grant immunity to a dead player (" + username + ").");
+        }
+
+        target = username;
+        protectedPlayer = username;
+        concludePresidentialActions();
+    }
+
+    // </editor-fold>
 }

@@ -1,6 +1,7 @@
 package server.util;
 
 import game.CpuPlayer;
+import game.GameMode;
 import game.GameState;
 import game.SecretHitlerGame;
 import io.javalin.websocket.WsContext;
@@ -33,16 +34,12 @@ import java.util.stream.Collectors;
  */
 public class Lobby implements Serializable {
 
-    private static final long serialVersionUID = 2L;
+    private static final long serialVersionUID = 3L;
+
+    public static final String DICTATOR_NAME = "Hitler";
 
     public static final String[] DICTATOR_NAMES = {
-            "Hitler",
-            "Pinochet",
-            "Trujillo",
-            "Somoza",
-            "Videla",
-            "Stroessner",
-            "Porfirio Díaz"
+            DICTATOR_NAME
     };
 
     private static final String[] LATIN_BOT_NAMES = {
@@ -102,8 +99,11 @@ public class Lobby implements Serializable {
     /** Local players who have not yet viewed and acknowledged their role at the start of the current match. */
     private final Set<String> unseenRolePlayers;
 
-    /** Server-selected dictator character name for the current match. */
+    /** Server-selected dictator character name (always Hitler). */
     private String dictatorName;
+
+    /** Selected game ruleset for the next/active match (CLASSIC or EPIC). */
+    private GameMode gameMode;
 
     // ==================== Transient (Runtime-Only) State ====================
 
@@ -132,7 +132,8 @@ public class Lobby implements Serializable {
         this.localPlayerPinSalts = new ConcurrentHashMap<>();
         this.playerSessionTokens = new ConcurrentHashMap<>();
         this.unseenRolePlayers = new ConcurrentSkipListSet<>();
-        this.dictatorName = null;
+        this.dictatorName = DICTATOR_NAME;
+        this.gameMode = GameMode.CLASSIC;
 
         initTransientFields();
         resetTimeout();
@@ -153,6 +154,10 @@ public class Lobby implements Serializable {
     private void readObject(java.io.ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
         initTransientFields();
+        this.dictatorName = DICTATOR_NAME;
+        if (this.gameMode == null) {
+            this.gameMode = GameMode.CLASSIC;
+        }
 
         // After deserialization (e.g. Cloud Run cold start), no remote websockets are open yet.
         // Mark all non-local human players as disconnected so their seats stay reserved for 15 min.
@@ -327,7 +332,19 @@ public class Lobby implements Serializable {
     }
 
     synchronized public String getDictatorName() {
-        return dictatorName;
+        return DICTATOR_NAME;
+    }
+
+    synchronized public GameMode getGameMode() {
+        return gameMode != null ? gameMode : GameMode.CLASSIC;
+    }
+
+    synchronized public void setGameMode(GameMode mode) {
+        if (isInGame()) {
+            throw new IllegalStateException("No se puede cambiar el modo de juego durante una partida.");
+        }
+        this.gameMode = mode != null ? mode : GameMode.CLASSIC;
+        resetTimeout();
     }
 
     synchronized public Map<String, String> getUsernameToIconMap() {
@@ -808,6 +825,21 @@ public class Lobby implements Serializable {
                         pending.put(playerName, "SPECIAL_ELECTION");
                     }
                     break;
+                case PRESIDENTIAL_POWER_BAN_CHANCELLOR:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "BAN_CHANCELLOR");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_BLUE_AUDIT:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "BLUE_AUDIT");
+                    }
+                    break;
+                case PRESIDENTIAL_POWER_BLUE_IMMUNITY:
+                    if (playerName.equals(president)) {
+                        pending.put(playerName, "BLUE_IMMUNITY");
+                    }
+                    break;
                 case POST_LEGISLATIVE:
                     if (playerName.equals(president)) {
                         pending.put(playerName, "END_TERM");
@@ -1010,17 +1042,17 @@ public class Lobby implements Serializable {
         }
         JSONObject message;
         if (isInGame() && game.hasPlayer(userName)) {
-            message = GameToJSONConverter.convert(game, userName, dictatorName);
+            message = GameToJSONConverter.convert(game, userName, DICTATOR_NAME);
             message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_GAME_STATE);
             message.put("isTableView", false);
-            if (dictatorName != null) {
-                message.put("dictatorName", dictatorName);
-            }
+            message.put("dictatorName", DICTATOR_NAME);
         } else {
             message = new JSONObject();
             message.put(SecretHitlerServer.PARAM_PACKET_TYPE, SecretHitlerServer.PACKET_LOBBY);
             message.put("usernames", new JSONArray(activeUsernames));
             message.put("isTableView", false);
+            message.put("gameMode", getGameMode().toString());
+            message.put("dictatorName", DICTATOR_NAME);
         }
 
         message.put("icon", new JSONObject(usernameToIcon));
@@ -1052,6 +1084,8 @@ public class Lobby implements Serializable {
             message.put("usernames", new JSONArray(activeUsernames));
             message.put("icon", new JSONObject(usernameToIcon));
             message.put("isTableView", true);
+            message.put("gameMode", getGameMode().toString());
+            message.put("dictatorName", DICTATOR_NAME);
             message.put("localPlayers", new JSONArray(localPlayers));
             message.put("disconnectedPlayers", new JSONArray(getDisconnectedPlayers()));
             message.put("expiresAt", timeout);
@@ -1077,7 +1111,7 @@ public class Lobby implements Serializable {
 
     /**
      * Starts a new SecretHitlerGame with all local and remote players in this lobby,
-     * filling up to 5 seats with Latin American bots if needed and picking a random dictator.
+     * filling up to 5 seats with Latin American bots if needed and using Hitler as dictator.
      */
     synchronized public void startNewGame() {
         if (isInGame()) {
@@ -1121,15 +1155,15 @@ public class Lobby implements Serializable {
             }
         }
 
-        // Pick a random dictator character for this match
-        this.dictatorName = DICTATOR_NAMES[SECURE_RANDOM.nextInt(DICTATOR_NAMES.length)];
+        // Dictator is always Hitler
+        this.dictatorName = DICTATOR_NAME;
 
-        // Initialize the new game with shuffled player order
+        // Initialize the new game with shuffled player order and selected GameMode
         List<String> playerNames = new ArrayList<>(activeUsernames);
         playerNames.addAll(cpuNames);
         Collections.shuffle(playerNames, SECURE_RANDOM);
 
-        game = new SecretHitlerGame(playerNames);
+        game = new SecretHitlerGame(playerNames, getGameMode());
 
         for (CpuPlayer cpu : cpuPlayers) {
             cpu.initialize(game);

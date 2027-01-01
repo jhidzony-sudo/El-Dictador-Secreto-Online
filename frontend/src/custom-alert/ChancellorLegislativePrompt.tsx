@@ -4,12 +4,14 @@ import { SERVER_TIMEOUT } from "../constants";
 
 import "../util/PolicyDisplay.css";
 import PolicyDisplay from "../util/PolicyDisplay";
-import { PolicyType, SendWSCommand, WSCommandType } from "../types";
+import { PolicyCard, PolicyType, SendWSCommand, WSCommandType } from "../types";
 
 type ChancellorLegislativePromptProps = {
   policyOptions: PolicyType[];
+  policyCards?: PolicyCard[];
   sendWSCommand: SendWSCommand;
   fascistPolicies: number;
+  vetoUnlockThreshold?: number;
   showError: (message: string) => void;
   enableVeto: boolean;
 };
@@ -23,6 +25,8 @@ class ChancellorLegislativePrompt extends Component<
   ChancellorLegislativePromptProps,
   ChancellorLegislativePromptState
 > {
+  timeoutID: NodeJS.Timeout | undefined;
+
   constructor(props: ChancellorLegislativePromptProps) {
     super(props);
     this.state = {
@@ -33,17 +37,27 @@ class ChancellorLegislativePrompt extends Component<
     this.onVetoButtonClick = this.onVetoButtonClick.bind(this);
   }
 
+  componentWillUnmount() {
+    if (this.timeoutID) {
+      clearTimeout(this.timeoutID);
+    }
+  }
+
+  getVetoThreshold(): number {
+    return typeof this.props.vetoUnlockThreshold === "number"
+      ? this.props.vetoUnlockThreshold
+      : 5;
+  }
+
   onEnactButtonClick() {
     if (this.state.selection === undefined) {
       return;
     }
-    // Lock the button so that it can't be pressed multiple times.
     this.setState({ waitingForServer: true });
-    setTimeout(() => {
+    this.timeoutID = setTimeout(() => {
       this.setState({ waitingForServer: false });
     }, SERVER_TIMEOUT);
 
-    // Contact the server using provided method.
     this.props.sendWSCommand({
       command: WSCommandType.REGISTER_CHANCELLOR_CHOICE,
       choice: this.state.selection,
@@ -51,11 +65,10 @@ class ChancellorLegislativePrompt extends Component<
   }
 
   onVetoButtonClick() {
-    if (this.props.fascistPolicies === 5) {
-      // If veto power is activated:
-      // Lock the button so that it can't be pressed multiple times.
+    const threshold = this.getVetoThreshold();
+    if (this.props.fascistPolicies >= threshold) {
       this.setState({ waitingForServer: true });
-      setTimeout(() => {
+      this.timeoutID = setTimeout(() => {
         this.setState({ waitingForServer: false });
       }, SERVER_TIMEOUT);
 
@@ -63,19 +76,20 @@ class ChancellorLegislativePrompt extends Component<
         command: WSCommandType.REGISTER_CHANCELLOR_VETO,
       });
     } else {
-      // veto power is not activated
       this.props.showError(
-        "El poder de veto se desbloquea cuando hay 5 leyes autoritarias."
+        `El poder de veto se desbloquea cuando hay ${threshold} leyes autoritarias.`
       );
     }
   }
 
-  // noinspection DuplicatedCode
   render() {
-    let props = this.props;
+    const props = this.props;
+    const threshold = this.getVetoThreshold();
+    const vetoUnlocked = props.fascistPolicies >= threshold;
+
     return (
       <ButtonPrompt
-        label={"SESIÓN LEGISLATIVA"}
+        label={"SESIÓN LEGISLATIVA (CANCILLER)"}
         headerText={
           "Elige una ley para promulgar. La ley restante será descartada."
         }
@@ -85,10 +99,11 @@ class ChancellorLegislativePrompt extends Component<
               <p className={"left-align"}>
                 Elige una ley para promulgar. La ley restante será descartada.
               </p>
-              {props.fascistPolicies === 5 && (
+              {vetoUnlocked && props.enableVeto && (
                 <p className={"left-align highlight"}>
-                  Poder de veto desbloqueado: si eliges vetar y el presidente
-                  acepta el veto, la agenda será descartada.
+                  Poder de veto desbloqueado ({threshold}+ leyes rojas): si
+                  eliges vetar y el Presidente acepta, ambas cartas se
+                  descartan.
                 </p>
               )}
             </>
@@ -99,13 +114,17 @@ class ChancellorLegislativePrompt extends Component<
             <div id={"legislative-button-container"}>
               {this.props.enableVeto && (
                 <button
+                  type="button"
+                  className="btn-secondary"
                   onClick={this.onVetoButtonClick}
                   disabled={this.state.waitingForServer}
                 >
-                  VETAR
+                  SOLICITAR VETO
                 </button>
               )}
               <button
+                type="button"
+                className="btn-primary"
                 onClick={this.onEnactButtonClick}
                 disabled={
                   this.state.selection === undefined ||
@@ -120,6 +139,7 @@ class ChancellorLegislativePrompt extends Component<
       >
         <PolicyDisplay
           policies={this.props.policyOptions}
+          policyCards={this.props.policyCards}
           onClick={(index: number) => this.setState({ selection: index })}
           selection={this.state.selection}
           allowSelection={true}
@@ -130,3 +150,4 @@ class ChancellorLegislativePrompt extends Component<
 }
 
 export default ChancellorLegislativePrompt;
+

@@ -13,8 +13,8 @@ export default function HelmetMetaData(props) {
 	let description =
 		props.description !== undefined
 			? props.description
-			: "El Dictador Secreto Online es un juego gratuito de identidad oculta para hasta 10 jugadores, adaptado en español de Secret Hitler Online con temática de personajes de Latinoamérica. " +
-			  "Juega gratis en tu navegador, sin anuncios. ¿Podrás descubrir y detener al Dictador Secreto?";
+			: "El Dictador Secreto Online es un juego gratuito de identidad oculta para hasta 10 jugadores con Modo Clásico y Épico: Conspiración, Leyes Morales, Modo Mesa con PIN y bots históricos de Latinoamérica. " +
+			  "Juega gratis en tu navegador, sin anuncios. ¿Podrás descubrir y detener a Hitler?";
 	let hashtag =
 		props.hashtag !== undefined ? props.hashtag : "#ElDictadorSecreto";
 	return (

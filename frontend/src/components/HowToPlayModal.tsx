@@ -6,13 +6,14 @@ type HowToPlayModalProps = {
   isFirstVisit?: boolean;
 };
 
-type GuideTab = "goal" | "turn" | "table" | "mixed";
+type GuideTab = "goal" | "epic" | "turn" | "table" | "mixed";
 
 const TABS: { id: GuideTab; label: string }[] = [
-  { id: "goal", label: "1. El objetivo" },
-  { id: "turn", label: "2. Ejemplo de turno" },
-  { id: "table", label: "3. Modo Mesa con PIN" },
-  { id: "mixed", label: "4. Modo Mixto" },
+  { id: "goal", label: "1. Objetivo" },
+  { id: "epic", label: "2. Modo Épico y Leyes" },
+  { id: "turn", label: "3. Turno y Actas" },
+  { id: "table", label: "4. Mesa con PIN" },
+  { id: "mixed", label: "5. Modo Mixto" },
 ];
 
 export default function HowToPlayModal({
@@ -57,7 +58,7 @@ export default function HowToPlayModal({
           <div>
             <h2 style={{ margin: 0 }}>¿Cómo jugar El Dictador Secreto?</h2>
             <p style={{ margin: "4px 0 0", opacity: 0.78, fontSize: "0.9rem" }}>
-              Juego de deducción, política secreta y engaño para 1 a 10 jugadores
+              Deducción, decretos morales y engaño para 1 a 10 jugadores
             </p>
           </div>
           <button
@@ -91,7 +92,7 @@ export default function HowToPlayModal({
               <p>
                 Cada jugador recibe en secreto una lealtad al comenzar la
                 partida. Nadie sabe quién dice la verdad y quién miente para
-                tomar el poder.
+                llevar a <strong>Hitler</strong> al poder.
               </p>
               <div className="guide-step-grid">
                 <div className="guide-role-card demo">
@@ -101,11 +102,11 @@ export default function HowToPlayModal({
                   </p>
                   <ul>
                     <li>
-                      Promulgar <strong>5 leyes democráticas</strong> (azules),
-                      o
+                      Promulgar <strong>5 leyes azules</strong> (Clásico) o{" "}
+                      <strong>7 azules</strong> (Épico), o
                     </li>
                     <li>
-                      <strong>Ejecutar al Dictador Secreto</strong>.
+                      <strong>Ejecutar a Hitler</strong>.
                     </li>
                   </ul>
                 </div>
@@ -113,30 +114,81 @@ export default function HowToPlayModal({
                 <div className="guide-role-card auth">
                   <h3>Autoritarios (minoría)</h3>
                   <p>
-                    Se conocen entre sí y saben quién es el Dictador. Deben
-                    sembrar desconfianza y ganar si:
+                    Se conocen entre sí y saben quién es Hitler. Siembran
+                    desconfianza y ganan si:
                   </p>
                   <ul>
                     <li>
-                      Promulgan <strong>6 leyes autoritarias</strong> (rojas), o
+                      Promulgan <strong>6 leyes rojas</strong> (Clásico) o{" "}
+                      <strong>8 rojas</strong> (Épico), o
                     </li>
                     <li>
-                      Eligen al <strong>Dictador como Canciller</strong> cuando
-                      ya hay 3 o más leyes autoritarias.
+                      Eligen a <strong>Hitler como Canciller</strong> en Zona
+                      Hitler (desde 3 rojas en Clásico o 5 rojas en Épico).
                     </li>
                   </ul>
                 </div>
 
                 <div className="guide-role-card dictator">
-                  <h3>Dictador Secreto aleatorio</h3>
+                  <h3>El Dictador Secreto: Hitler</h3>
                   <p>
-                    En cada partida se elige al azar un dictador histórico:{" "}
-                    <em>
-                      Hitler, Pinochet, Trujillo, Somoza, Videla, Stroessner o
-                      Porfirio Díaz
-                    </em>
-                    . Debe parecer un Demócrata confiable hasta llegar a
-                    Canciller.
+                    En toda partida el dictador secreto es{" "}
+                    <strong>Hitler</strong>. Debe parecer un Demócrata confiable
+                    hasta llegar a Canciller. En <strong>Modo Épico</strong>{" "}
+                    (y en Clásico de 7+ jugadores), Hitler no sabe quiénes son
+                    sus aliados autoritarios.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "epic" && (
+            <>
+              <p>
+                Elige entre <strong>Modo Clásico</strong> (~15–25 min) o{" "}
+                <strong>Épico: Conspiración</strong> (~35–55 min), ambos con{" "}
+                <strong>Leyes Morales legibles</strong> y{" "}
+                <strong>Juego Guiado</strong> interactivo:
+              </p>
+              <div className="guide-step-grid">
+                <div className="guide-example-box">
+                  <strong>📜 Leyes Morales con dilema</strong>
+                  <p>
+                    Cada carta es un decreto real en español: beneficios
+                    sociales en azul o medidas autoritarias con peso moral en
+                    rojo. Toca <strong>&ldquo;Leer decreto&rdquo;</strong> si
+                    deseas leer el texto completo, o toca cualquier ley del
+                    tablero para reabrirla.
+                  </p>
+                </div>
+                <div className="guide-example-box">
+                  <strong>🛡️ Poderes Azules y Rojos (5+ jug.)</strong>
+                  <p>
+                    En <strong>Modo Épico</strong> (7 Azules / 8 Rojas) todos
+                    los poderes están activos desde 5 jugadores: los Demócratas
+                    desbloquean <strong>🔍 Auditoría Pública</strong> (3.ª azul)
+                    y <strong>🛡️ Escudo Constitucional</strong> (5.ª azul), y la
+                    5.ª roja activa <strong>🚫 Inhabilitar Canciller</strong>.
+                  </p>
+                </div>
+                <div className="guide-example-box">
+                  <strong>⚡ Crisis Parlamentarias</strong>
+                  <p>
+                    Cuando el Caos llega a 2/3 o a mitad de partida se dispara
+                    una crisis por 1 ronda: <strong>📢 Voto Abierto</strong>,{" "}
+                    <strong>⚡ Debate de Emergencia</strong> (roba 4 cartas),{" "}
+                    <strong>🕊️ Amnistía de Mandato</strong> o{" "}
+                    <strong>📰 Filtración de Prensa</strong>.
+                  </p>
+                </div>
+                <div className="guide-example-box">
+                  <strong>🧭 Juego Guiado automático</strong>
+                  <p>
+                    En Modo Épico se activa automáticamente la{" "}
+                    <strong>Guía interactiva</strong> (🧭), que explica cada
+                    mecánica justo la primera vez que aparece. Puedes encenderla
+                    o apagarla en cualquier momento desde la barra superior.
                   </p>
                 </div>
               </div>
@@ -150,35 +202,37 @@ export default function HowToPlayModal({
               </p>
               <div className="guide-step-grid">
                 <div className="guide-example-box">
-                  <strong>1. Nominación</strong>
+                  <strong>1. Nominación y Votación</strong>
                   <p>
-                    <strong>María</strong> (Presidenta del turno) nomina a{" "}
-                    <strong>Carlos</strong> como su candidato a Canciller.
+                    El Presidente nomina a un Canciller y todos votan{" "}
+                    <strong>¡SÍ!</strong> o <strong>¡NO!</strong>. Si fallan 3
+                    elecciones seguidas (Caos 3/3), sale la carta superior del
+                    mazo.
                   </p>
                 </div>
                 <div className="guide-example-box">
-                  <strong>2. Votación secreta</strong>
+                  <strong>2. Sesión legislativa</strong>
                   <p>
-                    Todos votan al mismo tiempo en secreto:{" "}
-                    <strong>3 ¡SÍ! vs 2 ¡NO! → Gobierno aprobado.</strong> (Si
-                    fallan 3 gobiernos seguidos, sale la ley superior del mazo.)
+                    El Presidente roba <strong>3 cartas</strong> (4 en Debate de
+                    Emergencia), descarta hasta dejar 2 y se las pasa al
+                    Canciller, quien promulga 1 ley al tablero.
                   </p>
                 </div>
                 <div className="guide-example-box">
-                  <strong>3. Sesión legislativa</strong>
+                  <strong>3. Libro de Actas y Contradicciones</strong>
                   <p>
-                    <strong>María</strong> roba <strong>3 cartas</strong> en
-                    secreto, descarta 1 y entrega 2 a <strong>Carlos</strong>.
+                    Al terminar la legislación, Presidente y Canciller pueden
+                    declarar en 1 toque qué cartas vieron. Si las versiones no
+                    cuadran, el <strong>📜 Libro de Actas</strong> marca{" "}
+                    <strong>⚠️ Contradicción</strong> automáticamente.
                   </p>
                 </div>
                 <div className="guide-example-box">
-                  <strong>4. Promulgación e intriga</strong>
+                  <strong>4. Poderes Presidenciales</strong>
                   <p>
-                    <strong>Carlos</strong> promulga 1 ley y explica qué pasó:{" "}
-                    <em>
-                      &ldquo;María dice que dio 1 Democrática y 1 Autoritaria,
-                      pero salió Autoritaria: ¡uno de los dos miente!&rdquo;
-                    </em>
+                    Algunas leyes desbloquean poderes inmediatos (Investigar,
+                    Espiar, Elección Especial, Inhabilitar, Ejecutar, Auditoría
+                    o Escudo) antes de pasar la presidencia.
                   </p>
                 </div>
               </div>
@@ -189,7 +243,7 @@ export default function HowToPlayModal({
             <>
               <p>
                 ¿Quieren jugar reunidos con <strong>un solo dispositivo</strong>{" "}
-                (tablet, laptop o celular) sin que nadie vea las cartas de los
+                (iPad, tablet o laptop) sin que nadie vea las cartas de los
                 demás? Usa el <strong>Modo Mesa con PIN</strong>:
               </p>
               <div className="guide-step-grid">
@@ -197,33 +251,31 @@ export default function HowToPlayModal({
                   <strong>1. Dispositivo al centro</strong>
                   <p>
                     Quien crea la sala coloca el dispositivo en el centro de la
-                    mesa: muestra el tablero público, leyes y estado sin revelar
-                    ningún secreto.
+                    mesa: muestra el tablero público compacto sin revelar ningún
+                    secreto.
                   </p>
                 </div>
                 <div className="guide-example-box">
-                  <strong>2. PIN personal de 4 dígitos</strong>
+                  <strong>2. Registro rápido con PIN</strong>
                   <p>
-                    Cada jugador que no usa su propio celular se agrega en la
-                    mesa eligiendo nombre, retrato y un{" "}
-                    <strong>PIN numérico secreto de 4 dígitos</strong>.
+                    Agrega jugadores locales en segundos usando{" "}
+                    <strong>&ldquo;Guardar y agregar otro&rdquo;</strong>; cada
+                    persona elige nombre, retrato y su{" "}
+                    <strong>PIN secreto de 4 dígitos</strong>.
                   </p>
                 </div>
                 <div className="guide-example-box">
                   <strong>3. Levanta, desbloquea y juega</strong>
                   <p>
-                    Cuando te toque actuar (ver tu rol, votar o elegir leyes),
-                    toca tu nombre, levanta el dispositivo, escribe tu PIN y haz
-                    tu jugada privada.
+                    Cuando te toque actuar, toca tu nombre, levanta el
+                    dispositivo, escribe tu PIN y realiza tu jugada privada.
                   </p>
                 </div>
                 <div className="guide-example-box">
-                  <strong>4. Oculta y devuelve a la mesa</strong>
+                  <strong>4. Auto-bloqueo instantáneo</strong>
                   <p>
-                    Al terminar (o pulsando{" "}
-                    <strong>&ldquo;Ocultar y devolver a la mesa&rdquo;</strong>
-                    ), la pantalla se bloquea al instante y vuelve al tablero
-                    público.
+                    Al terminar (o tras 30s de inactividad), la pantalla se
+                    bloquea al instante y vuelve al tablero público.
                   </p>
                 </div>
               </div>
@@ -233,34 +285,32 @@ export default function HowToPlayModal({
           {activeTab === "mixed" && (
             <>
               <p>
-                No hace falta elegir entre todos en un celular o todos por
-                separado: el juego soporta <strong>Modo Mixto</strong> en tiempo
-                real.
+                El juego soporta <strong>Modo Mixto</strong> en tiempo real:
+                combinación libre de mesa compartida y celulares individuales.
               </p>
               <div className="guide-step-grid">
                 <div className="guide-example-box">
                   <strong>Celulares + Mesa juntos</strong>
                   <p>
-                    Quienes sí tengan celular escanean el{" "}
-                    <strong>código QR</strong> en la sala o ingresan el{" "}
-                    <strong>código de 4 letras</strong> y reciben sus cartas y
-                    votos directamente en su propia pantalla.
+                    Quienes tengan celular escanean el{" "}
+                    <strong>código QR</strong> o ingresan el código de 4 letras
+                    para recibir sus cartas en su propia pantalla.
                   </p>
                 </div>
                 <div className="guide-example-box">
                   <strong>Jugadores sin celular</strong>
                   <p>
-                    Quienes prefieran no sacar el teléfono juegan con su{" "}
-                    <strong>PIN de 4 dígitos</strong> en el dispositivo del
-                    centro de la mesa, en la misma partida.
+                    Quienes prefieran jugar en el centro de mesa usan su{" "}
+                    <strong>PIN de 4 dígitos</strong> dentro de la misma
+                    partida.
                   </p>
                 </div>
                 <div className="guide-example-box">
                   <strong>Bots históricos de Latinoamérica</strong>
                   <p>
                     ¿Son menos de 5 personas? Puedes iniciar desde{" "}
-                    <strong>1 jugador</strong>: los lugares restantes hasta 5 se
-                    llenan automáticamente con bots (
+                    <strong>1 jugador</strong>: los espacios faltantes hasta 5
+                    se completan automáticamente con bots (
                     <em>Bolívar, Juárez, San Martín, Martí</em> y más).
                   </p>
                 </div>
@@ -288,8 +338,7 @@ export default function HowToPlayModal({
           }}
         >
           <span style={{ fontSize: "0.85rem", opacity: 0.72 }}>
-            Siempre puedes volver a abrir esta guía con el botón{" "}
-            <strong>? Cómo jugar</strong>.
+            Siempre puedes reabrir esta guía con el botón <strong>?</strong>.
           </span>
           <div style={{ display: "flex", gap: "8px" }}>
             {activeTab !== "mixed" && (
@@ -315,3 +364,4 @@ export default function HowToPlayModal({
     </div>
   );
 }
+

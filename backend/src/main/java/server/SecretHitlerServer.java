@@ -1,5 +1,7 @@
 package server;
 
+import game.GameMode;
+import game.GameState;
 import game.datastructures.Identity;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
@@ -42,6 +44,7 @@ public class SecretHitlerServer {
     public static final String PARAM_UNLOCK_TOKEN = "unlockToken";
     public static final String PARAM_PIN = "pin";
     public static final String PARAM_FORMAT = "format";
+    public static final String PARAM_CLAIM = "claim";
 
     public static final String MODE_TABLE = "table";
 
@@ -63,6 +66,7 @@ public class SecretHitlerServer {
     // Websocket commands
     public static final String COMMAND_PING = "ping";
     public static final String COMMAND_START_GAME = "start-game";
+    public static final String COMMAND_SET_GAME_MODE = "set-game-mode";
     public static final String COMMAND_GET_STATE = "get-state";
     public static final String COMMAND_SET_LOBBY_SIZE = "set-lobby-size";
     public static final String COMMAND_SELECT_ICON = "select-icon";
@@ -77,6 +81,10 @@ public class SecretHitlerServer {
     public static final String COMMAND_REGISTER_SPECIAL_ELECTION = "register-special-election";
     public static final String COMMAND_GET_INVESTIGATION = "get-investigation";
     public static final String COMMAND_REGISTER_PEEK = "register-peek";
+    public static final String COMMAND_REGISTER_BAN_CHANCELLOR = "register-ban-chancellor";
+    public static final String COMMAND_REGISTER_BLUE_AUDIT = "register-blue-audit";
+    public static final String COMMAND_REGISTER_BLUE_IMMUNITY = "register-blue-immunity";
+    public static final String COMMAND_REGISTER_DECLARATION = "register-declaration";
     public static final String COMMAND_END_TERM = "end-term";
 
     // Table-mode management commands
@@ -331,11 +339,13 @@ public class SecretHitlerServer {
         }
 
         Lobby lobby = new Lobby();
+        GameMode requestedMode = GameMode.fromStringOrDefault(ctx.queryParam(PARAM_MODE));
+        lobby.setGameMode(requestedMode);
         attachPersistenceCallback(newCode, lobby);
         codeToLobby.put(newCode, lobby);
         persistLobbyAsync(newCode, lobby);
 
-        logger.info("New lobby created: " + newCode);
+        logger.info("New lobby created: " + newCode + " (mode=" + requestedMode + ")");
 
         String format = ctx.queryParam(PARAM_FORMAT);
         if ("json".equalsIgnoreCase(format)) {
@@ -343,6 +353,7 @@ public class SecretHitlerServer {
             resp.put("lobby", newCode);
             resp.put("tableToken", lobby.getTableSessionToken());
             resp.put("expiresAt", lobby.getTimeout());
+            resp.put("gameMode", lobby.getGameMode().toString());
             ctx.status(200);
             ctx.contentType("application/json");
             ctx.result(resp.toString());
@@ -370,6 +381,7 @@ public class SecretHitlerServer {
             resp.put("inGame", false);
             resp.put("canResume", false);
             resp.put("mode", "");
+            resp.put("gameMode", GameMode.CLASSIC.toString());
             resp.put("lobby", code);
             resp.put("playerCount", 0);
             resp.put("expiresAt", 0L);
@@ -402,6 +414,7 @@ public class SecretHitlerServer {
             resp.put("inGame", inGame);
             resp.put("canResume", canResume);
             resp.put("mode", mode);
+            resp.put("gameMode", lobby.getGameMode().toString());
             resp.put("lobby", code);
             resp.put("playerCount", playerCount);
             resp.put("expiresAt", expiresAt);
@@ -730,6 +743,21 @@ public class SecretHitlerServer {
                         lobby.startNewGame();
                         break;
 
+                    case COMMAND_SET_GAME_MODE: {
+                        if (!isTableSocket && !name.equals(lobby.getHostName())) {
+                            sendError(ctx, "Solo la mesa o el anfitrión pueden cambiar el modo de juego.");
+                            return;
+                        }
+                        String rawMode = message.optString(PARAM_MODE, "");
+                        if (rawMode.isBlank()) {
+                            sendError(ctx, "Debes indicar el modo de juego (CLASSIC o EPIC).");
+                            return;
+                        }
+                        GameMode parsedMode = GameMode.parseStrict(rawMode);
+                        lobby.setGameMode(parsedMode);
+                        break;
+                    }
+
                     case COMMAND_SELECT_ICON:
                         if (isTableSocket) {
                             String target = message.optString(PARAM_TARGET, "");
@@ -780,7 +808,14 @@ public class SecretHitlerServer {
                         int discard = message.getInt(PARAM_CHOICE);
                         lobby.game().presidentDiscardPolicy(discard);
                         if (isTableSocket) {
-                            lobby.lockTable();
+                            if (lobby.game().getState() == GameState.LEGISLATIVE_PRESIDENT) {
+                                // EMERGENCY_DRAW (4 -> 3): stay unlocked so President discards the 2nd card cleanly
+                                String unlockToken = message.optString(PARAM_UNLOCK_TOKEN, "");
+                                JSONObject refreshed = GameToJSONConverter.convertPrivateView(lobby, actor, unlockToken);
+                                ctx.send(refreshed.toString());
+                            } else {
+                                lobby.lockTable();
+                            }
                         }
                         break;
                     }
@@ -885,6 +920,67 @@ public class SecretHitlerServer {
                         lobby.game().endPeek();
                         if (isTableSocket) {
                             lobby.lockTable();
+                        }
+                        break;
+                    }
+
+                    case COMMAND_REGISTER_BAN_CHANCELLOR: {
+                        String actor = resolveGameplayActor(ctx, lobby, isTableSocket, name, message);
+                        if (actor == null) {
+                            return;
+                        }
+                        verifyIsPresident(actor, lobby);
+                        lobby.game().banChancellor(message.getString(PARAM_TARGET));
+                        if (isTableSocket) {
+                            lobby.lockTable();
+                        }
+                        break;
+                    }
+
+                    case COMMAND_REGISTER_BLUE_AUDIT: {
+                        String actor = resolveGameplayActor(ctx, lobby, isTableSocket, name, message);
+                        if (actor == null) {
+                            return;
+                        }
+                        verifyIsPresident(actor, lobby);
+                        int choice = message.getInt(PARAM_CHOICE);
+                        lobby.game().resolveBlueAudit(choice);
+                        if (isTableSocket) {
+                            lobby.lockTable();
+                        }
+                        break;
+                    }
+
+                    case COMMAND_REGISTER_BLUE_IMMUNITY: {
+                        String actor = resolveGameplayActor(ctx, lobby, isTableSocket, name, message);
+                        if (actor == null) {
+                            return;
+                        }
+                        verifyIsPresident(actor, lobby);
+                        lobby.game().grantImmunity(message.getString(PARAM_TARGET));
+                        if (isTableSocket) {
+                            lobby.lockTable();
+                        }
+                        break;
+                    }
+
+                    case COMMAND_REGISTER_DECLARATION: {
+                        String actor = resolveGameplayActor(ctx, lobby, isTableSocket, name, message);
+                        if (actor == null) {
+                            return;
+                        }
+                        String claim = message.getString(PARAM_CLAIM);
+                        lobby.game().registerDeclaration(actor, claim);
+                        if (isTableSocket) {
+                            if (actor.equals(lobby.game().getCurrentPresident())
+                                    && lobby.game().getState() == GameState.POST_LEGISLATIVE) {
+                                // Keep President unlocked so they can immediately click end-term without re-entering PIN
+                                String unlockToken = message.optString(PARAM_UNLOCK_TOKEN, "");
+                                JSONObject refreshed = GameToJSONConverter.convertPrivateView(lobby, actor, unlockToken);
+                                ctx.send(refreshed.toString());
+                            } else {
+                                lobby.lockTable();
+                            }
                         }
                         break;
                     }

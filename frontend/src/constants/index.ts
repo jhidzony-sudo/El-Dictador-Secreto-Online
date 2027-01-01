@@ -72,6 +72,11 @@ export const COMMAND_REGISTER_SPECIAL_ELECTION = "register-special-election";
 export const COMMAND_GET_INVESTIGATION = "get-investigation";
 export const COMMAND_REGISTER_PEEK = "register-peek";
 export const COMMAND_END_TERM = "end-term";
+export const COMMAND_SET_GAME_MODE = "set-game-mode";
+export const COMMAND_REGISTER_BAN_CHANCELLOR = "register-ban-chancellor";
+export const COMMAND_REGISTER_BLUE_AUDIT = "register-blue-audit";
+export const COMMAND_REGISTER_BLUE_IMMUNITY = "register-blue-immunity";
+export const COMMAND_REGISTER_DECLARATION = "register-declaration";
 
 //</editor-fold>
 
@@ -85,6 +90,9 @@ export const STATE_PP_PEEK = "PRESIDENTIAL_POWER_PEEK"; // President may peek at
 export const STATE_PP_INVESTIGATE = "PRESIDENTIAL_POWER_INVESTIGATE"; // President can investigate a party membership
 export const STATE_PP_EXECUTION = "PRESIDENTIAL_POWER_EXECUTION"; // President may choose a player to execute
 export const STATE_PP_ELECTION = "PRESIDENTIAL_POWER_ELECTION"; // President chooses the next president, seat continues as normal after.
+export const STATE_PP_BAN_CHANCELLOR = "PRESIDENTIAL_POWER_BAN_CHANCELLOR";
+export const STATE_PP_BLUE_AUDIT = "PRESIDENTIAL_POWER_BLUE_AUDIT";
+export const STATE_PP_BLUE_IMMUNITY = "PRESIDENTIAL_POWER_BLUE_IMMUNITY";
 export const STATE_POST_LEGISLATIVE = "POST_LEGISLATIVE"; // Waiting for the President to end their turn.
 export const STATE_LIBERAL_VICTORY_POLICY = "LIBERAL_VICTORY_POLICY"; // Liberal Party won through enacting Liberal policies.
 export const STATE_LIBERAL_VICTORY_EXECUTION = "LIBERAL_VICTORY_EXECUTION"; // Liberal Party won through executing Hitler.

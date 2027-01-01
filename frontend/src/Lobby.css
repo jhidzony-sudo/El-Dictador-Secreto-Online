@@ -47,13 +47,13 @@
 }
 
 #lobby-player-placeholder {
-    width: clamp(78px, 18vmin, 132px);
-    max-width: 16vh;
+    width: clamp(68px, 10.5vw, 96px);
+    max-width: 96px;
     height: auto;
     image-rendering: crisp-edges;
     display: block;
-    margin: 5px;
-    border-radius: 16%/10%;
+    margin: 2px 3px;
+    border-radius: 14%/9%;
     opacity: 0.4;
     -webkit-user-select: none;
     -moz-user-select: none;

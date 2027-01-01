@@ -2,10 +2,11 @@ import React, { Component } from "react";
 import { SERVER_TIMEOUT } from "../constants";
 import PolicyDisplay from "../util/PolicyDisplay";
 import ButtonPrompt from "./ButtonPrompt";
-import { PolicyType, SendWSCommand, WSCommandType } from "../types";
+import { PolicyCard, PolicyType, SendWSCommand, WSCommandType } from "../types";
 
 type PeekPromptProps = {
   policies: PolicyType[];
+  policyCards?: PolicyCard[];
   sendWSCommand: SendWSCommand;
 };
 
@@ -27,33 +28,35 @@ class PeekPrompt extends Component<PeekPromptProps, PeekPromptState> {
   }
 
   onButtonClick() {
-    // Lock the button so that it can't be pressed multiple times.
     this.setState({ waitingForServer: true });
     this.timeoutID = setTimeout(() => {
       this.setState({ waitingForServer: false });
     }, SERVER_TIMEOUT);
 
-    // Contact the server using provided method.
     this.props.sendWSCommand({ command: WSCommandType.REGISTER_PEEK });
   }
 
   componentWillUnmount() {
-    clearTimeout(this.timeoutID);
+    if (this.timeoutID) {
+      clearTimeout(this.timeoutID);
+    }
   }
 
   render() {
     return (
       <ButtonPrompt
         label={"ESPIAR LEYES"}
-        headerText={"Estas son las próximas tres leyes en el mazo de robo."}
+        headerText={"Estas son las próximas tres leyes en la cima del mazo de robo."}
         buttonText={"ENTENDIDO"}
         buttonOnClick={this.onButtonClick}
         buttonDisabled={this.state.waitingForServer}
       >
         <PolicyDisplay
           policies={this.props.policies}
+          policyCards={this.props.policyCards}
           onClick={(index: number) => this.setState({ selection: index })}
           allowSelection={false}
+          showOrderBadges={true}
         />
       </ButtonPrompt>
     );
@@ -61,3 +64,4 @@ class PeekPrompt extends Component<PeekPromptProps, PeekPromptState> {
 }
 
 export default PeekPrompt;
+

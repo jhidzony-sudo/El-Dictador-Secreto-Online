@@ -2,10 +2,10 @@
 
 #player-container {
     position: relative;
-    margin: 5px;
-    border-radius: 16%/10%;
+    margin: 2px 3px;
+    border-radius: 14%/9%;
     overflow: hidden;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
@@ -19,8 +19,8 @@
 #player-container.highlight {
     background-color: transparent;
     box-shadow:
-        0 0 0 3px var(--accentGold),
-        0 8px 24px rgba(230, 180, 80, 0.32);
+        0 0 0 2.5px var(--accentGold),
+        0 6px 18px rgba(230, 180, 80, 0.32);
 }
 
 #player-icon {
@@ -39,8 +39,8 @@
 }
 
 #player-image {
-    width: clamp(78px, 18vmin, 132px);
-    max-width: 16vh;
+    width: clamp(68px, 10.5vw, 96px);
+    max-width: 96px;
     height: auto;
     image-rendering: crisp-edges;
     display: block;
@@ -96,17 +96,61 @@
     transition: 0.5s visibility;
 }
 
-/* Fixed overflow bug: fits Demócrata, Autoritario, and long dictator names (e.g. Porfirio Díaz) cleanly */
+/* Status badges for Constitutional Shield & Banned Chancellor in top-right corner */
+.player-extra-badges {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    pointer-events: none;
+}
+
+.shield-badge,
+.ban-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    line-height: 1;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+}
+
+.shield-badge {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.94), rgba(2, 132, 199, 0.96));
+    border: 1px solid rgba(186, 230, 253, 0.85);
+    color: #f0f9ff;
+}
+
+.ban-badge {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.94), rgba(153, 27, 27, 0.96));
+    border: 1px solid rgba(254, 202, 202, 0.85);
+    color: #fef2f2;
+}
+
+/* Fixed overflow: safely stays inside card with ellipsis (zero right overflow) */
 #player-identity-label {
     position: absolute;
     top: 79.5%;
-    left: 34%;
+    left: 33%;
     width: 60%;
+    max-width: 60%;
     height: auto;
     margin: 0;
     padding: 0;
-    line-height: 1.25;
-    font-size: clamp(9px, 1.5vmin, 13px);
+    box-sizing: border-box;
+    line-height: 1.2;
+    font-size: clamp(7.5px, 1.18vmin, 11.5px);
     font-weight: 700;
     color: #b91c1c;
     text-align: left;
@@ -131,16 +175,20 @@
     margin: 0;
     font-family: var(--headerFont);
     color: var(--playerDisabledTextColor);
-    padding: 0 6%;
+    padding: 0 5%;
     height: 100%;
     width: 100%;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: clamp(11px, 2.2vmin, 17px);
+    text-align: center;
+    font-size: clamp(8.5px, 1.45vmin, 13px);
     font-weight: 700;
-    letter-spacing: 0.06em;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    word-break: break-word;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import portraits, { defaultPortrait } from "../assets";
 import {
+  LobbyState,
   PrivateViewPacket,
   SendWSCommand,
   WSCommandType,
@@ -12,8 +13,12 @@ import PresidentLegislativePrompt from "../custom-alert/PresidentLegislativeProm
 import ChancellorLegislativePrompt from "../custom-alert/ChancellorLegislativePrompt";
 import VetoPrompt from "../custom-alert/VetoPrompt";
 import PeekPrompt from "../custom-alert/PeekPrompt";
+import BlueAuditPrompt from "../custom-alert/BlueAuditPrompt";
 import InvestigationAlert from "../custom-alert/InvestigationAlert";
+import { DeclarationBar } from "./ActaDrawerModal";
 import {
+  SelectBanChancellorPrompt,
+  SelectBlueImmunityPrompt,
   SelectExecutionPrompt,
   SelectInvestigationPrompt,
   SelectNominationPrompt,
@@ -73,6 +78,9 @@ export default function PinPadModal({
   const [shakeError, setShakeError] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(AUTO_LOCK_SECONDS);
   const [peekRole, setPeekRole] = useState(false);
+  const [localDeclaredClaim, setLocalDeclaredClaim] = useState<string | null>(
+    null
+  );
 
   // Reset PIN input whenever target or modal open state changes
   useEffect(() => {
@@ -80,6 +88,7 @@ export default function PinPadModal({
       setPin("");
       setShakeError(false);
       setPeekRole(false);
+      setLocalDeclaredClaim(null);
       setSecondsLeft(AUTO_LOCK_SECONDS);
     }
   }, [open, target]);
@@ -195,10 +204,28 @@ export default function PinPadModal({
       const gs = privateView.gameState;
       const actor = privateView.target;
       const action = privateView.pendingAction;
+      const canDeclare = Boolean(
+        (typeof privateView.canDeclare === "boolean"
+          ? privateView.canDeclare
+          : gs.canDeclare) && gs.state === LobbyState.POST_LEGISLATIVE
+      );
+      const latestRecord =
+        gs.roundHistory && gs.roundHistory.length > 0
+          ? gs.roundHistory[gs.roundHistory.length - 1]
+          : undefined;
+      const drawSizeForRecord =
+        (latestRecord && latestRecord.presidentDrawSize) ||
+        (gs.activeCrisis === "EMERGENCY_DRAW" ? 4 : 3);
+      const isChancellorDeclaring =
+        !action &&
+        viewIntent !== "VIEW_ROLE" &&
+        canDeclare &&
+        actor === gs.chancellor;
+
       const showingRole =
         privateView.needsRoleReveal ||
         viewIntent === "VIEW_ROLE" ||
-        !action ||
+        (!action && !isChancellorDeclaring) ||
         action === "ROLE_REVEAL" ||
         peekRole;
 
@@ -210,118 +237,240 @@ export default function PinPadModal({
           : "OCULTAR Y DEVOLVER A LA MESA";
 
         return (
-          <RoleAlert
-            role={privateView.role}
-            gameState={gs}
-            name={actor}
-            dictatorName={privateView.dictatorName}
-            buttonText={buttonLabel}
-            onClick={() => {
-              if (privateView.needsRoleReveal) {
-                onAckRoleReveal(actor, privateView.unlockToken);
-              } else if (peekRole) {
-                setPeekRole(false);
-              } else {
-                onLock();
-              }
-            }}
-          />
-        );
-      }
-
-      let promptNode: React.ReactNode = null;
-      switch (action) {
-        case "NOMINATE":
-          promptNode = SelectNominationPrompt(actor, gs, onDelegatedAction);
-          break;
-        case "VOTE":
-          promptNode = (
-            <VotingPrompt
-              gameState={gs}
-              sendWSCommand={onDelegatedAction}
-              user={actor}
-            />
-          );
-          break;
-        case "PRESIDENT_CARDS":
-          promptNode = (
-            <PresidentLegislativePrompt
-              policyOptions={gs.presidentChoices || []}
-              sendWSCommand={onDelegatedAction}
-            />
-          );
-          break;
-        case "CHANCELLOR_CARDS":
-          promptNode = (
-            <ChancellorLegislativePrompt
-              fascistPolicies={gs.fascistPolicies}
-              showError={onShowError}
-              policyOptions={gs.chancellorChoices || []}
-              sendWSCommand={onDelegatedAction}
-              enableVeto={privateView.canVeto}
-            />
-          );
-          break;
-        case "PRESIDENT_VETO":
-          promptNode = (
-            <VetoPrompt
-              sendWSCommand={onDelegatedAction}
-              electionTracker={gs.electionTracker}
-            />
-          );
-          break;
-        case "PEEK":
-          promptNode = (
-            <PeekPrompt
-              policies={gs.peek || []}
-              sendWSCommand={onDelegatedAction}
-            />
-          );
-          break;
-        case "INVESTIGATE":
-          promptNode = SelectInvestigationPrompt(actor, gs, onDelegatedAction);
-          break;
-        case "EXECUTION":
-          promptNode = SelectExecutionPrompt(actor, gs, onDelegatedAction);
-          break;
-        case "SPECIAL_ELECTION":
-          promptNode = SelectSpecialElectionPrompt(
-            actor,
-            gs,
-            onDelegatedAction
-          );
-          break;
-        case "END_TERM":
-          promptNode = (
-            <div style={{ textAlign: "center", padding: "12px 0" }}>
-              <h2>FIN DE MANDATO</h2>
-              <p>
-                Has completado tu turno como Presidente. Pulsa el botón para
-                pasar la presidencia al siguiente jugador.
-              </p>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() =>
-                  onDelegatedAction({ command: WSCommandType.END_TERM })
-                }
-              >
-                TERMINAR MANDATO
-              </button>
-            </div>
-          );
-          break;
-        default:
-          promptNode = (
+          <>
+            {canDeclare && !privateView.needsRoleReveal && !peekRole && (
+              <div style={{ marginBottom: "12px" }}>
+                <DeclarationBar
+                  roleInGov={
+                    actor === gs.president ? "PRESIDENT" : "CHANCELLOR"
+                  }
+                  presidentDrawSize={drawSizeForRecord}
+                  selectedClaim={
+                    localDeclaredClaim ||
+                    (actor === gs.president
+                      ? latestRecord?.presidentClaim
+                      : latestRecord?.chancellorClaim)
+                  }
+                  onDeclare={(claim) => {
+                    setLocalDeclaredClaim(claim);
+                    onDelegatedAction({
+                      command: WSCommandType.REGISTER_DECLARATION,
+                      claim,
+                    });
+                  }}
+                />
+              </div>
+            )}
             <RoleAlert
               role={privateView.role}
               gameState={gs}
               name={actor}
               dictatorName={privateView.dictatorName}
-              buttonText="OCULTAR Y DEVOLVER A LA MESA"
-              onClick={onLock}
+              buttonText={buttonLabel}
+              onClick={() => {
+                if (privateView.needsRoleReveal) {
+                  onAckRoleReveal(actor, privateView.unlockToken);
+                } else if (peekRole) {
+                  setPeekRole(false);
+                } else {
+                  onLock();
+                }
+              }}
             />
-          );
+          </>
+        );
+      }
+
+      const presChoiceCards =
+        gs.presidentChoiceCards || privateView.presidentChoiceCards;
+      const chanChoiceCards =
+        gs.chancellorChoiceCards || privateView.chancellorChoiceCards;
+      const peekCards = gs.peekCards || privateView.peekCards;
+      const auditCards = gs.auditCards || privateView.auditCards || [];
+      const discardsRemaining =
+        typeof gs.presidentDiscardsRemaining === "number"
+          ? gs.presidentDiscardsRemaining
+          : privateView.presidentDiscardsRemaining;
+      const vetoThreshold =
+        typeof gs.vetoUnlockThreshold === "number"
+          ? gs.vetoUnlockThreshold
+          : gs.gameMode === "EPIC"
+          ? 6
+          : 5;
+
+      let promptNode: React.ReactNode = null;
+      if (isChancellorDeclaring) {
+        promptNode = (
+          <div style={{ textAlign: "center", padding: "10px 0" }}>
+            <h2>DECLARAR AL LIBRO DE ACTAS</h2>
+            <p style={{ opacity: 0.85 }}>
+              Como Canciller de esta ronda, puedes declarar qué 2 cartas
+              recibiste del Presidente (es totalmente opcional).
+            </p>
+            <DeclarationBar
+              roleInGov="CHANCELLOR"
+              selectedClaim={
+                localDeclaredClaim || latestRecord?.chancellorClaim
+              }
+              onDeclare={(claim) => {
+                setLocalDeclaredClaim(claim);
+                onDelegatedAction({
+                  command: WSCommandType.REGISTER_DECLARATION,
+                  claim,
+                });
+              }}
+            />
+          </div>
+        );
+      } else {
+        switch (action) {
+          case "NOMINATE":
+            promptNode = SelectNominationPrompt(actor, gs, onDelegatedAction);
+            break;
+          case "VOTE":
+            promptNode = (
+              <VotingPrompt
+                gameState={gs}
+                sendWSCommand={onDelegatedAction}
+                user={actor}
+              />
+            );
+            break;
+          case "PRESIDENT_CARDS":
+            promptNode = (
+              <PresidentLegislativePrompt
+                policyOptions={gs.presidentChoices || []}
+                policyCards={presChoiceCards}
+                discardsRemaining={discardsRemaining}
+                activeCrisis={gs.activeCrisis}
+                sendWSCommand={onDelegatedAction}
+              />
+            );
+            break;
+          case "CHANCELLOR_CARDS":
+            promptNode = (
+              <ChancellorLegislativePrompt
+                fascistPolicies={gs.fascistPolicies}
+                vetoUnlockThreshold={vetoThreshold}
+                showError={onShowError}
+                policyOptions={gs.chancellorChoices || []}
+                policyCards={chanChoiceCards}
+                sendWSCommand={onDelegatedAction}
+                enableVeto={
+                  typeof gs.canVeto === "boolean"
+                    ? gs.canVeto
+                    : privateView.canVeto
+                }
+              />
+            );
+            break;
+          case "PRESIDENT_VETO":
+            promptNode = (
+              <VetoPrompt
+                sendWSCommand={onDelegatedAction}
+                electionTracker={gs.electionTracker}
+              />
+            );
+            break;
+          case "PEEK":
+            promptNode = (
+              <PeekPrompt
+                policies={gs.peek || []}
+                policyCards={peekCards}
+                sendWSCommand={onDelegatedAction}
+              />
+            );
+            break;
+          case "INVESTIGATE":
+            promptNode = SelectInvestigationPrompt(
+              actor,
+              gs,
+              onDelegatedAction
+            );
+            break;
+          case "EXECUTION":
+            promptNode = SelectExecutionPrompt(actor, gs, onDelegatedAction);
+            break;
+          case "SPECIAL_ELECTION":
+            promptNode = SelectSpecialElectionPrompt(
+              actor,
+              gs,
+              onDelegatedAction
+            );
+            break;
+          case "BAN_CHANCELLOR":
+            promptNode = SelectBanChancellorPrompt(
+              actor,
+              gs,
+              onDelegatedAction
+            );
+            break;
+          case "BLUE_AUDIT":
+            promptNode = (
+              <BlueAuditPrompt
+                auditCards={auditCards}
+                sendWSCommand={onDelegatedAction}
+              />
+            );
+            break;
+          case "BLUE_IMMUNITY":
+            promptNode = SelectBlueImmunityPrompt(
+              actor,
+              gs,
+              onDelegatedAction
+            );
+            break;
+          case "END_TERM":
+            promptNode = (
+              <div style={{ textAlign: "center", padding: "10px 0" }}>
+                <h2>FIN DE MANDATO</h2>
+                <p>
+                  Has completado tu turno como Presidente. Opcionalmente puedes
+                  declarar al Libro de Actas qué cartas robaste antes de pasar
+                  la presidencia.
+                </p>
+                {canDeclare && (
+                  <div style={{ marginBottom: "14px" }}>
+                    <DeclarationBar
+                      roleInGov="PRESIDENT"
+                      presidentDrawSize={drawSizeForRecord}
+                      selectedClaim={
+                        localDeclaredClaim || latestRecord?.presidentClaim
+                      }
+                      onDeclare={(claim) => {
+                        setLocalDeclaredClaim(claim);
+                        onDelegatedAction({
+                          command: WSCommandType.REGISTER_DECLARATION,
+                          claim,
+                        });
+                      }}
+                    />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() =>
+                    onDelegatedAction({ command: WSCommandType.END_TERM })
+                  }
+                >
+                  TERMINAR MANDATO
+                </button>
+              </div>
+            );
+            break;
+          default:
+            promptNode = (
+              <RoleAlert
+                role={privateView.role}
+                gameState={gs}
+                name={actor}
+                dictatorName={privateView.dictatorName}
+                buttonText="OCULTAR Y DEVOLVER A LA MESA"
+                onClick={onLock}
+              />
+            );
+        }
       }
 
       return (

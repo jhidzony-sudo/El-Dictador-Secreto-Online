@@ -1,6 +1,8 @@
 package server.util;
 
+import game.CrisisType;
 import game.GameState;
+import game.RoundRecord;
 import game.SecretHitlerGame;
 import game.datastructures.Identity;
 import game.datastructures.Player;
@@ -23,12 +25,11 @@ public class GameToJSONConverter {
      * Creates a player-specific JSON representation of a {@link SecretHitlerGame}.
      */
     public static JSONObject convert(SecretHitlerGame game, String userName) {
-        return convert(game, userName, null);
+        return convert(game, userName, Lobby.DICTATOR_NAME);
     }
 
     /**
-     * Creates a player-specific JSON representation of a {@link SecretHitlerGame},
-     * optionally including the server-selected {@code dictatorName}.
+     * Creates a player-specific JSON representation of a {@link SecretHitlerGame}.
      */
     public static JSONObject convert(SecretHitlerGame game, String userName, String dictatorName) {
         if (game == null) {
@@ -41,9 +42,10 @@ public class GameToJSONConverter {
         String[] playerOrder = new String[playerList.size()];
 
         // Players should only be shown all roles under specific circumstances.
+        // In EPIC mode, Hitler is always blind (doesHitlerKnowFascists() == false).
         Identity role = game.getPlayer(userName).getIdentity();
         boolean showAllRoles = game.hasGameFinished() || role == Identity.FASCIST
-                || (role == Identity.HITLER && playerList.size() <= 6);
+                || (role == Identity.HITLER && game.doesHitlerKnowFascists());
 
         for (int i = 0; i < playerList.size(); i++) {
             JSONObject playerObj = new JSONObject();
@@ -62,22 +64,32 @@ public class GameToJSONConverter {
         out.put("players", playerData);
         out.put("playerOrder", new JSONArray(playerOrder));
         putCommonPublicFields(out, game, false);
-
-        if (dictatorName != null) {
-            out.put("dictatorName", dictatorName);
-        }
+        out.put("dictatorName", dictatorName != null ? dictatorName : Lobby.DICTATOR_NAME);
+        out.put("canDeclare", game.canPlayerDeclare(userName));
 
         if (game.getState() == GameState.LEGISLATIVE_PRESIDENT
                 && userName != null && userName.equals(game.getCurrentPresident())) {
-            out.put("presidentChoices", new JSONArray(convertPolicyListToStringArray(game.getPresidentLegislativeChoices())));
+            List<Policy> presPolicies = game.getPresidentLegislativeChoices();
+            out.put("presidentChoices", new JSONArray(convertPolicyListToStringArray(presPolicies)));
+            out.put("presidentChoiceCards", convertPolicyListToCardArray(presPolicies));
+            out.put("presidentDiscardsRemaining", game.getPresidentDiscardsRemaining());
         }
         if (game.getState() == GameState.LEGISLATIVE_CHANCELLOR
                 && userName != null && userName.equals(game.getCurrentChancellor())) {
-            out.put("chancellorChoices", new JSONArray(convertPolicyListToStringArray(game.getChancellorLegislativeChoices())));
+            List<Policy> chanPolicies = game.getChancellorLegislativeChoices();
+            out.put("chancellorChoices", new JSONArray(convertPolicyListToStringArray(chanPolicies)));
+            out.put("chancellorChoiceCards", convertPolicyListToCardArray(chanPolicies));
         }
         if (game.getState() == GameState.PRESIDENTIAL_POWER_PEEK
                 && userName != null && userName.equals(game.getCurrentPresident())) {
-            out.put("peek", new JSONArray(convertPolicyListToStringArray(game.getPeek())));
+            List<Policy> peekPolicies = game.getPeek();
+            out.put("peek", new JSONArray(convertPolicyListToStringArray(peekPolicies)));
+            out.put("peekCards", convertPolicyListToCardArray(peekPolicies));
+        }
+        if (game.getState() == GameState.PRESIDENTIAL_POWER_BLUE_AUDIT
+                && userName != null && userName.equals(game.getCurrentPresident())) {
+            List<Policy> auditPolicies = game.getBlueAuditCards();
+            out.put("auditCards", convertPolicyListToCardArray(auditPolicies));
         }
 
         return out;
@@ -88,8 +100,9 @@ public class GameToJSONConverter {
      * JSON packet for the Center-of-Table screen.
      *
      * <p>NEVER includes secret player roles ({@code players[x].id}) while the match
-     * is in progress, and NEVER includes {@code presidentChoices}, {@code chancellorChoices},
-     * or {@code peek}. Reveals {@code players[x].id} ONLY once {@code game.hasGameFinished()}
+     * is in progress, and NEVER includes {@code presidentChoices}, {@code presidentChoiceCards},
+     * {@code chancellorChoices}, {@code chancellorChoiceCards}, {@code peek}, {@code peekCards},
+     * or {@code auditCards}. Reveals {@code players[x].id} ONLY once {@code game.hasGameFinished()}
      * is {@code true}.
      */
     public static JSONObject convertPublicTable(Lobby lobby) {
@@ -122,12 +135,11 @@ public class GameToJSONConverter {
         out.put("players", playerData);
         out.put("playerOrder", new JSONArray(playerOrder));
         putCommonPublicFields(out, game, true);
+        out.put("canDeclare", game.hasAnyPendingDeclaration());
 
         out.put("icon", new JSONObject(lobby.getUsernameToIconMap()));
         out.put("isTableView", true);
-        if (lobby.getDictatorName() != null) {
-            out.put("dictatorName", lobby.getDictatorName());
-        }
+        out.put("dictatorName", lobby.getDictatorName());
         out.put("localPlayers", new JSONArray(lobby.getLocalPlayers()));
         out.put("unseenRolePlayers", new JSONArray(lobby.getUnseenRolePlayers()));
         out.put("pendingLocalActions", new JSONObject(lobby.getPendingLocalActions()));
@@ -164,17 +176,20 @@ public class GameToJSONConverter {
         out.put("target", playerName);
         out.put("unlockToken", unlockToken);
         out.put("role", game.getPlayer(playerName).getIdentity().toString());
-        if (lobby.getDictatorName() != null) {
-            out.put("dictatorName", lobby.getDictatorName());
-        }
+        out.put("dictatorName", lobby.getDictatorName());
         out.put("needsRoleReveal", lobby.needsRoleReveal(playerName));
         out.put("pendingAction", pendingAction);
-        out.put("canVeto", game.getNumFascistPolicies() == 5 && !game.didVetoOccurThisTurn());
+        out.put("canVeto", game.isVetoUnlocked() && !game.didVetoOccurThisTurn());
+        out.put("canDeclare", game.canPlayerDeclare(playerName));
         out.put("gameState", playerGameState);
         return out;
     }
 
     private static void putCommonPublicFields(JSONObject out, SecretHitlerGame game, boolean maskActiveVoting) {
+        out.put("gameMode", game.getGameMode().toString());
+        out.put("dictatorName", Lobby.DICTATOR_NAME);
+        out.put("round", game.getRound());
+
         out.put("president", game.getCurrentPresident());
         out.put("chancellor", game.getCurrentChancellor());
         out.put("state", game.getState().toString());
@@ -192,7 +207,36 @@ public class GameToJSONConverter {
         out.put("fascistPolicies", game.getNumFascistPolicies());
         out.put("liberalPolicies", game.getNumLiberalPolicies());
 
-        if (maskActiveVoting && game.getState() == GameState.CHANCELLOR_VOTING) {
+        out.put("liberalPoliciesToWin", game.getLiberalPoliciesToWin());
+        out.put("fascistPoliciesToWin", game.getFascistPoliciesToWin());
+        out.put("minPoliciesForHitlerWin", game.getMinPoliciesForChancellorVictory());
+        out.put("vetoUnlockThreshold", game.getVetoUnlockThreshold());
+        out.put("hitlerKnowsFascists", game.doesHitlerKnowFascists());
+        out.put("canVeto", game.isVetoUnlocked() && !game.didVetoOccurThisTurn());
+
+        out.put("enactedLiberalPolicies", convertPolicyListToCardArray(game.getEnactedLiberalPolicies()));
+        out.put("enactedFascistPolicies", convertPolicyListToCardArray(game.getEnactedFascistPolicies()));
+        Policy lastCard = game.getLastEnactedPolicyCard();
+        out.put("lastPolicyCard", lastCard != null ? policyToJson(lastCard) : JSONObject.NULL);
+
+        String banned = game.getActiveBannedChancellor();
+        out.put("bannedChancellor", banned != null ? banned : "");
+        String protectedP = game.getProtectedPlayer();
+        out.put("protectedPlayer", protectedP != null ? protectedP : "");
+        out.put("lastExecutionBlocked", game.wasLastExecutionBlocked());
+
+        CrisisType crisis = game.getActiveCrisis();
+        out.put("activeCrisis", crisis.toString());
+        Policy leaked = game.getLeakedTopPolicy();
+        out.put("leakedTopPolicy", leaked != null ? policyToJson(leaked) : JSONObject.NULL);
+
+        out.put("roundHistory", convertRoundHistory(game.getRoundHistory()));
+
+        boolean shouldMaskVotes = maskActiveVoting
+                && game.getState() == GameState.CHANCELLOR_VOTING
+                && crisis != CrisisType.OPEN_BALLOT;
+
+        if (shouldMaskVotes) {
             // Preserve keys so UI knows who has already voted, while hiding Ja/Nein values until all votes are in.
             Map<String, Boolean> maskedVotes = new HashMap<>();
             for (String voter : game.getVotes().keySet()) {
@@ -203,6 +247,42 @@ public class GameToJSONConverter {
             out.put("userVotes", new JSONObject(game.getVotes()));
         }
         out.put("vetoOccurred", game.didVetoOccurThisTurn());
+    }
+
+    public static JSONObject policyToJson(Policy policy) {
+        JSONObject obj = new JSONObject();
+        obj.put("id", policy.getId());
+        obj.put("type", policy.getType().toString());
+        obj.put("title", policy.getTitle());
+        obj.put("description", policy.getDescription());
+        return obj;
+    }
+
+    public static JSONArray convertPolicyListToCardArray(List<Policy> list) {
+        JSONArray arr = new JSONArray();
+        for (Policy p : list) {
+            arr.put(policyToJson(p));
+        }
+        return arr;
+    }
+
+    public static JSONArray convertRoundHistory(List<RoundRecord> records) {
+        JSONArray arr = new JSONArray();
+        for (RoundRecord rec : records) {
+            JSONObject obj = new JSONObject();
+            obj.put("round", rec.getRound());
+            obj.put("president", rec.getPresident() != null ? rec.getPresident() : "");
+            obj.put("chancellor", rec.getChancellor() != null ? rec.getChancellor() : "");
+            obj.put("enactedPolicy", rec.getEnactedPolicy() != null ? policyToJson(rec.getEnactedPolicy()) : JSONObject.NULL);
+            obj.put("byChaos", rec.isByChaos());
+            obj.put("votes", new JSONObject(rec.getVotes()));
+            obj.put("presidentDrawSize", rec.getPresidentDrawSize());
+            obj.put("presidentClaim", rec.getPresidentClaim() != null ? rec.getPresidentClaim() : JSONObject.NULL);
+            obj.put("chancellorClaim", rec.getChancellorClaim() != null ? rec.getChancellorClaim() : JSONObject.NULL);
+            obj.put("contradiction", rec.isContradiction());
+            arr.put(obj);
+        }
+        return arr;
     }
 
     /**

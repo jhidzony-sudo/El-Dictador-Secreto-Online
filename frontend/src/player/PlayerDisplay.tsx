@@ -11,6 +11,9 @@ import {
   STATE_PP_ELECTION,
   STATE_PP_EXECUTION,
   STATE_PP_INVESTIGATE,
+  STATE_PP_BAN_CHANCELLOR,
+  STATE_PP_BLUE_AUDIT,
+  STATE_PP_BLUE_IMMUNITY,
   STATE_POST_LEGISLATIVE,
   STATE_LEGISLATIVE_CHANCELLOR,
   STATE_CHANCELLOR_VOTING,
@@ -25,13 +28,6 @@ export const DISABLE_NONE = () => {
   return "";
 };
 
-/**
- * Filter to disable only executed players.
- * @param name the name of the player
- * @param gameState the current game state.
- * @return {string} "EXECUTED" if the player is not alive,
- *                  "" otherwise.
- */
 export const DISABLE_EXECUTED_PLAYERS = (
   name: string,
   gameState: GameState
@@ -68,13 +64,35 @@ export const DISABLE_TERM_LIMITED_PLAYERS = (
 
   if (!gameState.players[name] || !gameState.players[name].alive) {
     return "EJECUTADO";
-  } else if (gameState.lastChancellor === name) {
-    return "INELEGIBLE";
-  } else if (gameState.lastPresident === name && livingPlayers > 5) {
-    return "INELEGIBLE";
-  } else {
-    return "";
   }
+
+  const isTermAmnesty = gameState.activeCrisis === "TERM_AMNESTY";
+
+  if (gameState.bannedChancellor && gameState.bannedChancellor === name) {
+    // Check if there is at least one other eligible living non-president candidate
+    const hasOtherEligible = (gameState.playerOrder || []).some((p) => {
+      if (p === name || p === gameState.president) return false;
+      if (!gameState.players[p] || !gameState.players[p].alive) return false;
+      if (!isTermAmnesty) {
+        if (gameState.lastChancellor === p) return false;
+        if (gameState.lastPresident === p && livingPlayers > 5) return false;
+      }
+      return true;
+    });
+    if (hasOtherEligible) {
+      return "INHABILITADO";
+    }
+  }
+
+  if (!isTermAmnesty) {
+    if (gameState.lastChancellor === name) {
+      return "INELEGIBLE";
+    } else if (gameState.lastPresident === name && livingPlayers > 5) {
+      return "INELEGIBLE";
+    }
+  }
+
+  return "";
 };
 
 // </editor-fold>
@@ -143,6 +161,9 @@ export default function PlayerDisplay(
       case STATE_PP_ELECTION:
       case STATE_PP_EXECUTION:
       case STATE_PP_INVESTIGATE:
+      case STATE_PP_BAN_CHANCELLOR:
+      case STATE_PP_BLUE_AUDIT:
+      case STATE_PP_BLUE_IMMUNITY:
       case STATE_POST_LEGISLATIVE:
         if (game.president) {
           busyPlayers.add(game.president);
@@ -224,6 +245,9 @@ export default function PlayerDisplay(
       props.gameState.playerOrder,
       props.gameState.dictatorName
     );
+    const isOpenBallotVoting =
+      props.gameState.state === STATE_CHANCELLOR_VOTING &&
+      props.gameState.activeCrisis === "OPEN_BALLOT";
 
     return playerOrder
       .slice(start, end)
@@ -256,7 +280,29 @@ export default function PlayerDisplay(
           onPlayerSelected(playerName);
         };
 
-        const showVote = index + start < playerVotesVisible && playerData.alive;
+        const hasOpenVote =
+          isOpenBallotVoting &&
+          Boolean(
+            props.gameState.userVotes &&
+              Object.prototype.hasOwnProperty.call(
+                props.gameState.userVotes,
+                playerName
+              )
+          );
+        const showVote =
+          playerData.alive &&
+          (index + start < playerVotesVisible || hasOpenVote);
+
+        const isProtected = Boolean(
+          playerData.alive &&
+            props.gameState.protectedPlayer &&
+            props.gameState.protectedPlayer === playerName
+        );
+        const isBanned = Boolean(
+          playerData.alive &&
+            props.gameState.bannedChancellor &&
+            props.gameState.bannedChancellor === playerName
+        );
 
         return (
           <div id={"player-display-text-container"} key={playerName}>
@@ -287,6 +333,8 @@ export default function PlayerDisplay(
                 (props.gameState.icon && props.gameState.icon[playerName]) ||
                 "p_default"
               }
+              isProtected={isProtected}
+              isBanned={isBanned}
             />
           </div>
         );

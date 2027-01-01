@@ -1,7 +1,7 @@
 package game.datastructures.board;
 
 /**
- * Presidential powers are triggered when a set number of fascist policies have been enacted.
+ * Presidential powers are triggered when a set number of policies have been enacted.
  * These vary between each {@code Board}.
  */
 public enum PresidentialPower {
@@ -9,5 +9,8 @@ public enum PresidentialPower {
     PEEK,
     INVESTIGATE,
     EXECUTION,
-    ELECTION
+    ELECTION,
+    BAN_CHANCELLOR,
+    BLUE_AUDIT,
+    BLUE_IMMUNITY
 }

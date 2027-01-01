@@ -3,38 +3,62 @@ package game.datastructures.board;
 import game.datastructures.Policy;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 
 public abstract class Board implements Serializable {
+    private static final long serialVersionUID = 2L;
 
-    final int FASCIST_POLICIES_TO_WIN = 6;
-    final int LIBERAL_POLICIES_TO_WIN = 5;
+    protected final int fascistPoliciesToWin;
+    protected final int liberalPoliciesToWin;
 
     // The minimum number of fascist policies required before
     // fascists can win by electing Hitler chancellor
-    final int MIN_POLICIES_FOR_CHANCELLOR_VICTORY = 3;
+    protected final int minPoliciesForChancellorVictory;
+
+    // The minimum number of fascist policies required before veto power unlocks
+    protected final int vetoUnlockThreshold;
 
     private int numFascistPolicies;
     private int numLiberalPolicies;
 
+    private final List<Policy> enactedLiberalPolicies;
+    private final List<Policy> enactedFascistPolicies;
+
     private Policy lastEnacted;
 
-
-    /** Constructs a new board.
-     * @modifies this
-     * @effects this is a new, empty board.
+    /**
+     * Constructs a new classic board (5 Liberal / 6 Fascist, Hitler win >= 3, Veto at 5).
      */
     public Board() {
-        numFascistPolicies = 0;
-        numLiberalPolicies = 0;
+        this(5, 6, 3, 5);
+    }
+
+    /**
+     * Constructs a board with custom victory and veto thresholds.
+     */
+    protected Board(
+            int liberalPoliciesToWin,
+            int fascistPoliciesToWin,
+            int minPoliciesForChancellorVictory,
+            int vetoUnlockThreshold) {
+        this.liberalPoliciesToWin = liberalPoliciesToWin;
+        this.fascistPoliciesToWin = fascistPoliciesToWin;
+        this.minPoliciesForChancellorVictory = minPoliciesForChancellorVictory;
+        this.vetoUnlockThreshold = vetoUnlockThreshold;
+        this.numFascistPolicies = 0;
+        this.numLiberalPolicies = 0;
+        this.enactedLiberalPolicies = new ArrayList<>();
+        this.enactedFascistPolicies = new ArrayList<>();
+        this.lastEnacted = null;
     }
 
     /**
      * Enacts the given policy.
+     *
      * @param policy the Policy to enact.
      * @throws IllegalStateException if the liberals or fascists have already won.
      *                               (isLiberalVictory() or isFascistVictory() is true)
-     * @modifies this
-     * @effects adds {@code policy} to the count of liberal and fascist policies.
      */
     public void enactPolicy(Policy policy) {
         if (isLiberalVictory() || isFascistVictory()) {
@@ -42,15 +66,17 @@ public abstract class Board implements Serializable {
         }
         if (policy.getType() == Policy.Type.FASCIST) {
             numFascistPolicies++;
+            enactedFascistPolicies.add(policy);
         } else {
             numLiberalPolicies++;
+            enactedLiberalPolicies.add(policy);
         }
         lastEnacted = policy;
     }
 
-
     /**
      * Gets the type of the last enacted policy.
+     *
      * @throws NullPointerException if no policy has been enacted yet.
      * @return the Policy.Type of the last policy enacted.
      */
@@ -61,47 +87,81 @@ public abstract class Board implements Serializable {
         return lastEnacted.getType();
     }
 
+    /**
+     * Gets the last enacted Policy card, or {@code null} if no policy has been enacted yet.
+     */
+    public Policy getLastEnactedPolicyCard() {
+        return lastEnacted;
+    }
+
+    /**
+     * Gets the ordered list of enacted Liberal (Blue) policies.
+     */
+    public List<Policy> getEnactedLiberalPolicies() {
+        return new ArrayList<>(enactedLiberalPolicies);
+    }
+
+    /**
+     * Gets the ordered list of enacted Fascist (Red) policies.
+     */
+    public List<Policy> getEnactedFascistPolicies() {
+        return new ArrayList<>(enactedFascistPolicies);
+    }
+
+    public int getFascistPoliciesToWin() {
+        return fascistPoliciesToWin;
+    }
+
+    public int getLiberalPoliciesToWin() {
+        return liberalPoliciesToWin;
+    }
+
+    public int getMinPoliciesForChancellorVictory() {
+        return minPoliciesForChancellorVictory;
+    }
+
+    public int getVetoUnlockThreshold() {
+        return vetoUnlockThreshold;
+    }
+
+    public boolean isVetoUnlocked() {
+        return getNumFascistPolicies() >= vetoUnlockThreshold;
+    }
 
     /**
      * Gets the count of fascist policies.
+     *
      * @return the number of fascist policies enacted.
      */
     public int getNumFascistPolicies() {
         return numFascistPolicies;
     }
 
-
     /**
      * Gets the count of liberal policies.
+     *
      * @return the number of liberal policies enacted.
      */
     public int getNumLiberalPolicies() {
         return numLiberalPolicies;
     }
 
-
     /**
      * Determines whether the liberal party won by policy count.
-     * @return true if the number of Liberal Policies {@literal >=} {@code LIBERAL_POLICIES_TO_WIN}
      */
     public boolean isLiberalVictory() {
-        return getNumLiberalPolicies() >= LIBERAL_POLICIES_TO_WIN;
+        return getNumLiberalPolicies() >= liberalPoliciesToWin;
     }
-
 
     /**
      * Determines whether the fascist party won by policy count.
-     * @return true if the number of Fascist Policies {@literal >=} {@code FASCIST_POLICIES_TO_WIN}
      */
     public boolean isFascistVictory() {
-        return getNumFascistPolicies() >= FASCIST_POLICIES_TO_WIN;
+        return getNumFascistPolicies() >= fascistPoliciesToWin;
     }
-
 
     /**
      * Gets whether the last policy activated a power.
-     * @requires a policy has already been enacted.
-     * @return true if the last enacted policy activated a presidential power.
      */
     public boolean hasActivatedPower() {
         return getActivatedPower() != PresidentialPower.NONE;
@@ -109,16 +169,12 @@ public abstract class Board implements Serializable {
 
     /**
      * Gets the presidential power (if any) that was activated by the last policy.
-     * @requires a policy has already been enacted.
-     * @return If no presidential power was unlocked from the last policy enacted, returns NONE. Otherwise, returns the
-     *         last activated presidential power.
      */
     public PresidentialPower getActivatedPower() {
         return PresidentialPower.NONE;
     }
 
     public boolean fascistsCanWinByElection() {
-        return (getNumFascistPolicies() >= MIN_POLICIES_FOR_CHANCELLOR_VICTORY);
+        return getNumFascistPolicies() >= minPoliciesForChancellorVictory;
     }
-
 }
