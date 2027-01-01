@@ -223,11 +223,13 @@ export default function PinPadModal({
         canDeclare &&
         actor === gs.chancellor;
 
+      const isMandatoryOath = action === "INFILTRATOR_OATH";
       const showingRole =
-        privateView.needsRoleReveal ||
-        viewIntent === "VIEW_ROLE" ||
-        (!action && !isChancellorDeclaring) ||
-        action === "ROLE_REVEAL" ||
+        (!isMandatoryOath &&
+          (privateView.needsRoleReveal ||
+            viewIntent === "VIEW_ROLE" ||
+            (!action && !isChancellorDeclaring) ||
+            action === "ROLE_REVEAL")) ||
         peekRole;
 
       if (showingRole) {
@@ -239,6 +241,22 @@ export default function PinPadModal({
 
         return (
           <>
+            {gs.state === LobbyState.INFILTRATOR_OATH &&
+              !privateView.needsRoleReveal &&
+              !peekRole && (
+                <div
+                  className="guide-example-box"
+                  style={{
+                    marginBottom: "10px",
+                    textAlign: "left",
+                    borderColor: "rgba(96, 165, 250, 0.55)",
+                  }}
+                >
+                  <strong>🗝️ Destape de Infiltrado en curso:</strong> tú no eres
+                  El Infiltrado. Oculta esta pantalla y devuelve el dispositivo a
+                  la mesa.
+                </div>
+              )}
             {canDeclare && !privateView.needsRoleReveal && !peekRole && (
               <div style={{ marginBottom: "12px" }}>
                 <DeclarationBar

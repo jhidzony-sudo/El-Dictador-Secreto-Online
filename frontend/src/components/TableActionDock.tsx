@@ -57,14 +57,26 @@ export default function TableActionDock({
         </div>
 
         {localPlayers.length > 0 && (
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={onConsultRole}
-            style={{ minHeight: "34px", padding: "5px 10px", fontSize: "0.78rem" }}
-          >
-            Ver mi rol
-          </button>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {gameState.infiltratorOathPending && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => onSelectPlayerAction("", "INFILTRATOR_OATH")}
+                style={{ minHeight: "34px", padding: "5px 10px", fontSize: "0.78rem" }}
+              >
+                🗝️ Destape de Infiltrado
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onConsultRole}
+              style={{ minHeight: "34px", padding: "5px 10px", fontSize: "0.78rem" }}
+            >
+              Ver mi rol
+            </button>
+          </div>
         )}
       </div>
 
@@ -73,8 +85,10 @@ export default function TableActionDock({
           {localPlayers.map((player) => {
             const action = pendingLocalActions[player] || "";
             const isUrgent = Boolean(action);
+            const isOathPhase = Boolean(gameState.infiltratorOathPending);
             const isChanOptionalDeclare =
               !isUrgent &&
+              !isOathPhase &&
               chancellorCanOptionallyDeclare &&
               player === gameState.chancellor;
             const playerData = gameState.players && gameState.players[player];
@@ -87,12 +101,18 @@ export default function TableActionDock({
                 key={player}
                 type="button"
                 className={
-                  "table-turn-chip" + (isUrgent ? " urgent" : " done")
+                  "table-turn-chip" +
+                  (isUrgent || (isOathPhase && isAlive) ? " urgent" : " done")
                 }
                 onClick={() =>
                   onSelectPlayerAction(
                     player,
-                    action || (isChanOptionalDeclare ? "DECLARE" : "")
+                    action ||
+                      (isOathPhase && isAlive
+                        ? "INFILTRATOR_OATH"
+                        : isChanOptionalDeclare
+                        ? "DECLARE"
+                        : "")
                   )
                 }
               >
@@ -110,6 +130,8 @@ export default function TableActionDock({
                 <span style={{ fontSize: "0.76rem", opacity: 0.9 }}>
                   {isUrgent
                     ? `• ${getPendingActionLabel(action)}`
+                    : isOathPhase && isAlive
+                    ? "• Revisar PIN"
                     : isChanOptionalDeclare
                     ? "• Declarar (opc.)"
                     : isAlive
