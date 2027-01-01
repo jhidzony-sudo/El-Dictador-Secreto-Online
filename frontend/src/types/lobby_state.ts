@@ -111,6 +111,12 @@ export type GameState = {
   hasInfiltrator?: boolean;
   infiltratorOathPending?: boolean;
   infiltratorOathSealed?: boolean;
+  revealedInfiltratorName?: string;
+  revealedInfiltratorAlliance?: Role;
+  blueSafeguardActive?: boolean;
+  lastVoteSafeguarded?: boolean;
+  openAuditDone?: boolean;
+  openAuditBlueCount?: number;
 
   /** Libro de Actas */
   roundHistory?: RoundRecord[];

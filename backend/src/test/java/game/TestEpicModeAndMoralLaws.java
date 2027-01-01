@@ -149,7 +149,7 @@ public class TestEpicModeAndMoralLaws {
         assertEquals(5, classic.getVetoUnlockThreshold());
 
         // EPIC deck = 24 (9 Blue + 15 Red) with distinct IDs
-        SecretHitlerGame epic = new SecretHitlerGame(makePlayers(5), GameMode.EPIC);
+        SecretHitlerGame epic = new SecretHitlerGame(makePlayers(6), GameMode.EPIC);
         assertEquals(24, epic.getDrawSize());
         assertEquals(7, epic.getLiberalPoliciesToWin());
         assertEquals(8, epic.getFascistPoliciesToWin());

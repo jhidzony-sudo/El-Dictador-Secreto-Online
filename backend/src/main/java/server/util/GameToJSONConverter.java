@@ -53,16 +53,17 @@ public class GameToJSONConverter {
             Player player = playerList.get(i);
             boolean isSelf = player.getUsername().equals(userName);
 
+            boolean isSwornInfiltrator = player.isInfiltrator() && player.hasSwornOath();
             playerObj.put("alive", player.isAlive());
-            if (isSelf || showAllRoles) {
+            if (isSelf || showAllRoles || isSwornInfiltrator) {
                 Identity shownId = player.getIdentity();
-                if (!gameFinished && !isSelf && shownId == Identity.INFILTRATOR) {
-                    // Authoritarians / Hitler must never discover who El Infiltrado is before game over
+                if (!gameFinished && !isSelf && !isSwornInfiltrator && shownId == Identity.INFILTRATOR) {
+                    // Authoritarians / Hitler must never discover who El Infiltrado is before oath reveal
                     shownId = Identity.LIBERAL;
                 }
                 playerObj.put("id", shownId.toString());
             }
-            if ((isSelf || gameFinished) && player.hasSwornOath()) {
+            if ((isSelf || gameFinished || isSwornInfiltrator) && player.hasSwornOath()) {
                 playerObj.put("swornAlliance", player.getSwornAlliance().toString());
             }
             if (gameFinished) {
@@ -135,13 +136,16 @@ public class GameToJSONConverter {
             JSONObject playerObj = new JSONObject();
             Player player = playerList.get(i);
 
+            boolean isSwornInfiltrator = player.isInfiltrator() && player.hasSwornOath();
             playerObj.put("alive", player.isAlive());
             playerObj.put("investigated", player.hasBeenInvestigated());
-            if (revealRoles) {
+            if (revealRoles || isSwornInfiltrator) {
                 playerObj.put("id", player.getIdentity().toString());
                 if (player.hasSwornOath()) {
                     playerObj.put("swornAlliance", player.getSwornAlliance().toString());
                 }
+            }
+            if (revealRoles) {
                 playerObj.put("won", game.didPlayerWin(player.getUsername()));
             }
 
@@ -271,6 +275,13 @@ public class GameToJSONConverter {
         out.put("hasInfiltrator", game.hasInfiltratorRole());
         out.put("infiltratorOathPending", game.getState() == GameState.INFILTRATOR_OATH);
         out.put("infiltratorOathSealed", game.isInfiltratorOathSealed());
+        String revName = game.getRevealedInfiltratorName();
+        out.put("revealedInfiltratorName", revName != null ? revName : "");
+        out.put("revealedInfiltratorAlliance", game.getRevealedInfiltratorAlliance().toString());
+        out.put("blueSafeguardActive", game.isBlueSafeguardActive());
+        out.put("lastVoteSafeguarded", game.wasLastVoteSafeguarded());
+        out.put("openAuditDone", game.isOpenAuditDone());
+        out.put("openAuditBlueCount", game.getOpenAuditBlueCount());
 
         boolean shouldMaskVotes = game.isCurrentVoteSecret()
                 || (maskActiveVoting

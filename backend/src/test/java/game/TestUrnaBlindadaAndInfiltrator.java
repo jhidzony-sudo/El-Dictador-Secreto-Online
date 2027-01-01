@@ -307,6 +307,79 @@ public class TestUrnaBlindadaAndInfiltrator {
         assertEquals("INFILTRATOR_OATH", infPrivate.getString("pendingAction"));
     }
 
+    @Test
+    public void balanceAAndBAndPublicInfiltratorReveal() throws Exception {
+        // 1. 5-player EPIC balanced deck: 11 Blue / 13 Red = 24
+        SecretHitlerGame game = new SecretHitlerGame(FIVE_PLAYERS, GameMode.EPIC);
+        assertEquals(24, game.getDrawSize() + game.getDiscardSize());
+        game.datastructures.Deck drawDeck = (game.datastructures.Deck) getField(game, "draw");
+        int blues = 0, reds = 0;
+        for (int i = 0; i < drawDeck.getSize(); i++) {
+            if (drawDeck.peek(i).getType() == Policy.Type.LIBERAL) blues++;
+            else reds++;
+        }
+        assertEquals(11, blues);
+        assertEquals(13, reds);
+
+        // 2. Strategy B: 2nd blue policy triggers Auditoría Abierta
+        Object board = getField(game, "board");
+        ((game.datastructures.board.Board) board).enactPolicy(new Policy(Policy.Type.LIBERAL, "LB1", "t", "d"));
+        setField(game, "state", GameState.LEGISLATIVE_CHANCELLOR);
+        setField(game, "legislativePolicies", new java.util.ArrayList<>(Arrays.asList(
+                new Policy(Policy.Type.LIBERAL, "LB2", "t", "d"),
+                new Policy(Policy.Type.FASCIST, "RF1", "t", "d")
+        )));
+        int expectedTopBlues = 0;
+        for (int i = 0; i < Math.min(3, drawDeck.getSize()); i++) {
+            if (drawDeck.peek(i).getType() == Policy.Type.LIBERAL) expectedTopBlues++;
+        }
+        game.chancellorEnactPolicy(0);
+        assertTrue(game.isOpenAuditDone());
+        assertEquals(expectedTopBlues, game.getOpenAuditBlueCount());
+
+        // 3. Public reveal + Strategy A (FASCIST oath -> +2 blues + blueSafeguardActive)
+        Player inf = game.getInfiltratorPlayer();
+        int drawBeforeOath = game.getDrawSize();
+        setField(game, "state", GameState.INFILTRATOR_OATH);
+        game.swearInfiltratorOath(inf.getUsername(), Identity.FASCIST);
+        assertEquals(inf.getUsername(), game.getRevealedInfiltratorName());
+        assertEquals(Identity.FASCIST, game.getRevealedInfiltratorAlliance());
+        assertEquals(drawBeforeOath + 2, game.getDrawSize());
+        assertTrue(game.isBlueSafeguardActive());
+
+        // Non-infiltrator sees revealed role & alliance in JSON immediately
+        String other = FIVE_PLAYERS.stream().filter(n -> !n.equals(inf.getUsername())).findFirst().orElseThrow();
+        JSONObject otherJson = GameToJSONConverter.convert(game, other);
+        assertEquals(inf.getUsername(), otherJson.getString("revealedInfiltratorName"));
+        assertEquals("FASCIST", otherJson.getString("revealedInfiltratorAlliance"));
+        JSONObject otherInfObj = otherJson.getJSONObject("players").getJSONObject(inf.getUsername());
+        assertEquals("INFILTRATOR", otherInfObj.getString("id"));
+        assertEquals("FASCIST", otherInfObj.getString("swornAlliance"));
+
+        // Safeguard absorbs 1 rejected election without advancing electionTracker
+        setField(game, "state", GameState.POST_LEGISLATIVE);
+        game.endPresidentialTerm();
+        for (Player p : game.getPlayerList()) {
+            if (game.isEligibleChancellor(p.getUsername())) {
+                game.nominateChancellor(p.getUsername());
+                break;
+            }
+        }
+        int trackerBefore = game.getElectionTracker();
+        voteAll(game, Map.of("Ana", false, "Beto", false, "Ciro", false, "Dani", false, "Eva", false));
+        assertEquals(trackerBefore, game.getElectionTracker());
+        assertFalse(game.isBlueSafeguardActive());
+        assertTrue(game.wasLastVoteSafeguarded());
+
+        // 4. Strategy A (LIBERAL oath -> auto Escudo Constitucional on exposed Infiltrator)
+        SecretHitlerGame gameLib = new SecretHitlerGame(FIVE_PLAYERS, GameMode.EPIC);
+        Player infLib = gameLib.getInfiltratorPlayer();
+        setField(gameLib, "state", GameState.INFILTRATOR_OATH);
+        gameLib.swearInfiltratorOath(infLib.getUsername(), Identity.LIBERAL);
+        assertEquals(infLib.getUsername(), gameLib.getProtectedPlayer());
+        assertEquals(Identity.LIBERAL, gameLib.getRevealedInfiltratorAlliance());
+    }
+
     private static Object getField(Object target, String name) throws Exception {
         Class<?> cls = target.getClass();
         while (cls != null) {

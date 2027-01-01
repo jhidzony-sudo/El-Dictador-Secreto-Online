@@ -34,10 +34,17 @@ const TIP_CATALOG: Record<string, TipDefinition> = {
   },
   infiltrator_oath: {
     id: "infiltrator_oath",
-    badge: "🧭 GUÍA · JURAMENTO SECRETO",
-    title: "🗝️ El Infiltrado elige bando",
+    badge: "🧭 GUÍA · DESTAPE DE INFILTRADO",
+    title: "🗝️ El Infiltrado se destapa",
     body:
-      "En la 1.ª ejecución o en la 4.ª ley roja, El Infiltrado (5 jugadores) jura lealtad secreta e irreversible a Demócratas o Autoritarios. Nadie sabrá qué eligió y ganará con ese bando aunque muera después.",
+      "En la 1.ª ejecución o en la 4.ª ley roja, El Infiltrado (5 jugadores) jura lealtad irreversible y se revela públicamente. Si va con Azules recibe 🛡️ Escudo; si va con Rojos entran +2 leyes Azules y 1 Salvaguarda contra el Caos.",
+  },
+  open_audit: {
+    id: "open_audit",
+    badge: "🧭 GUÍA · AUDITORÍA ABIERTA",
+    title: "🔍 2.ª Ley Azul: conteo público",
+    body:
+      "Al promulgar la 2.ª ley azul en Modo Épico, el servidor revela públicamente cuántas leyes Azules hay en las próximas 3 cartas del mazo (sin decir el orden).",
   },
   nomination: {
     id: "nomination",
@@ -176,9 +183,12 @@ function getCandidateTipIds(gs: GameState): string[] {
     candidates.push(`crisis_${crisis}`);
   }
 
-  // 1b. Infiltrator Oath phase
+  // 1b. Infiltrator Oath phase & Open Audit
   if (gs.state === LobbyState.INFILTRATOR_OATH) {
     candidates.push("infiltrator_oath");
+  }
+  if (gs.openAuditDone) {
+    candidates.push("open_audit");
   }
 
   // 2. Presidential powers

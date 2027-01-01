@@ -115,6 +115,14 @@ public class CpuPlayer implements Serializable, Comparable<CpuPlayer> {
    * Allows the CpuPlayer to update assumptions after legislation is passed.
    */
   public void update(SecretHitlerGame game) {
+    String revInf = game.getRevealedInfiltratorName();
+    if (revInf != null && !revInf.isEmpty() && !revInf.equals(myName)) {
+      Identity revAlliance = game.getRevealedInfiltratorAlliance();
+      if (revAlliance == Identity.LIBERAL || revAlliance == Identity.FASCIST) {
+        knownPlayerRoles.put(revInf, revAlliance);
+      }
+    }
+
     if (game.getRound() > lastUpdatedRound && game.getState() == GameState.POST_LEGISLATIVE) {
       Policy.Type lastPolicy = game.getLastEnactedPolicy();
 

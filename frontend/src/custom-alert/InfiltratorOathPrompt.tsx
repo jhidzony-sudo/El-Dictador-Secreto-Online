@@ -31,8 +31,9 @@ export default function InfiltratorOathPrompt({
         los dos bandos.
       </p>
       <p className="highlight left-align" style={{ fontSize: "0.86rem" }}>
-        Nadie en la mesa sabrá qué elegiste. Desde ahora ganarás junto con tu
-        bando elegido, <strong>incluso si te ejecutan después</strong>.
+        Al sellar el pacto, <strong>tu identidad y bando elegido se revelarán a
+        toda la mesa</strong> para equilibrar la balanza. Ganarás con tu bando{" "}
+        <strong>incluso si te ejecutan después</strong>.
       </p>
 
       <div
@@ -63,7 +64,8 @@ export default function InfiltratorOathPrompt({
             Jurar por la República
           </div>
           <p className="law-decree-text" style={{ fontSize: "0.78rem" }}>
-            Ganas si se aprueban 7 leyes azules o si ejecutan a Hitler.
+            Recibes 🛡️ Escudo Constitucional automático para protegerte de la
+            próxima ejecución.
           </p>
         </button>
 
@@ -87,7 +89,8 @@ export default function InfiltratorOathPrompt({
             Jurar por el Régimen
           </div>
           <p className="law-decree-text" style={{ fontSize: "0.78rem" }}>
-            Ganas si se aprueban 8 leyes rojas o si Hitler es Canciller (5+ rojas).
+            Para compensar, el mazo suma +2 leyes Azules y los Demócratas ganan
+            1 🛡️ Salvaguarda contra el Caos.
           </p>
         </button>
       </div>

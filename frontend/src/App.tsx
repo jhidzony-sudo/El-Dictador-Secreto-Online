@@ -2387,7 +2387,7 @@ class App extends Component<{}, AppState> {
           break;
 
         case LobbyState.INFILTRATOR_OATH: {
-          this.queueEventUpdate("PACTO SECRETO");
+          this.queueEventUpdate("DESTAPE DE INFILTRATOR".replace("INFILTRATOR", "INFILTRADO"));
           const myRole = newState.players?.[name]?.id;
           if (!isTable && myRole === Role.INFILTRATOR) {
             this.queueAlert(
@@ -2395,17 +2395,43 @@ class App extends Component<{}, AppState> {
             );
           } else if (isTable) {
             this.queueStatusMessage(
-              "🗝️ Un pacto secreto aguarda... si eres El Infiltrado, ingresa tu PIN en Turnos con PIN."
+              "🗝️ El Infiltrado debe destaparse: ingresa tu PIN en Turnos con PIN."
             );
           } else {
             this.queueStatusMessage(
-              "🗝️ Un pacto secreto se está sellando en las sombras..."
+              "🗝️ El Infiltrado está decidiendo su bando..."
             );
           }
           break;
         }
 
         case STATE_POST_LEGISLATIVE:
+          if (
+            newState.lastState === LobbyState.INFILTRATOR_OATH &&
+            newState.revealedInfiltratorName &&
+            !isInitialHydration
+          ) {
+            const isBlue = newState.revealedInfiltratorAlliance === Role.LIBERAL;
+            const bonusText = isBlue
+              ? "Recibe 🛡️ Escudo Constitucional automático para protegerlo de la próxima ejecución."
+              : "Para equilibrar la balanza: entran +2 leyes Azules al mazo y los Demócratas ganan 1 🛡️ Salvaguarda contra el Caos.";
+            this.queueAlert(
+              <ButtonPrompt
+                label={isBlue ? "🕊️ INFILTRADO REVELADO · DEMÓCRATA" : "☠️ INFILTRADO REVELADO · AUTORITARIO"}
+                footerText={`${newState.revealedInfiltratorName} era El Infiltrado y juró lealtad a los ${isBlue ? "DEMÓCRATAS" : "AUTORITARIOS"}. ${bonusText}`}
+                buttonText={"ENTENDIDO"}
+                buttonOnClick={this.hideAlertAndFinish}
+              >
+                <PlayerDisplay
+                  user={name}
+                  gameState={newState}
+                  showLabels={false}
+                  players={[newState.revealedInfiltratorName]}
+                />
+              </ButtonPrompt>,
+              false
+            );
+          }
           switch (newState.lastState) {
             case STATE_PP_ELECTION:
               if (!isPresident && !isInitialHydration) {
@@ -2767,8 +2793,11 @@ class App extends Component<{}, AppState> {
           statusBarText: `${prefix}${yesVotes} SÍ — ${noVotes} NO: Votación aprobada`,
         });
       } else {
+        const safeguardNote = newState.lastVoteSafeguarded
+          ? " · 🛡️ Salvaguarda (no avanza el Caos)"
+          : "";
         this.setState({
-          statusBarText: `${prefix}${yesVotes} SÍ — ${noVotes} NO: Votación rechazada`,
+          statusBarText: `${prefix}${yesVotes} SÍ — ${noVotes} NO: Votación rechazada${safeguardNote}`,
         });
       }
     }, isSecret ? 900 : 2000);

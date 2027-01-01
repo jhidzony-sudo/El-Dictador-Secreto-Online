@@ -40,6 +40,9 @@ public class SecretHitlerGame implements Serializable {
     // The number of fascist and liberal policies in an EPIC deck (24 cards).
     public static final int EPIC_NUM_FASCIST_POLICIES = 15;
     public static final int EPIC_NUM_LIBERAL_POLICIES = 9;
+    // 5-player EPIC balanced deck (11 Blue / 13 Red = 45.8% Blue).
+    public static final int EPIC_5P_NUM_FASCIST_POLICIES = 13;
+    public static final int EPIC_5P_NUM_LIBERAL_POLICIES = 11;
 
     public static final int MIN_PLAYERS = 5;
     public static final int MAX_PLAYERS = 10;
@@ -129,6 +132,14 @@ public class SecretHitlerGame implements Serializable {
     private boolean infiltratorOathTriggered = false;
     private boolean infiltratorOathSealed = false;
     private GameState stateAfterOath = GameState.POST_LEGISLATIVE;
+    private String revealedInfiltratorName = null;
+    private Identity revealedInfiltratorAlliance = Identity.UNASSIGNED;
+
+    // Blue balance A+B (5-player EPIC / EPIC)
+    private boolean blueSafeguardActive = false;
+    private boolean lastVoteSafeguarded = false;
+    private boolean openAuditDone = false;
+    private int openAuditBlueCount = -1;
 
     // Libro de Actas (available in both CLASSIC and EPIC)
     private List<RoundRecord> roundHistory;
@@ -321,6 +332,30 @@ public class SecretHitlerGame implements Serializable {
 
     public boolean isInfiltratorOathSealed() {
         return infiltratorOathSealed;
+    }
+
+    public String getRevealedInfiltratorName() {
+        return revealedInfiltratorName;
+    }
+
+    public Identity getRevealedInfiltratorAlliance() {
+        return revealedInfiltratorAlliance != null ? revealedInfiltratorAlliance : Identity.UNASSIGNED;
+    }
+
+    public boolean isBlueSafeguardActive() {
+        return blueSafeguardActive;
+    }
+
+    public boolean wasLastVoteSafeguarded() {
+        return lastVoteSafeguarded;
+    }
+
+    public boolean isOpenAuditDone() {
+        return openAuditDone;
+    }
+
+    public int getOpenAuditBlueCount() {
+        return openAuditBlueCount;
     }
 
     /**
@@ -528,8 +563,20 @@ public class SecretHitlerGame implements Serializable {
         draw = new Deck();
         discard = new Deck();
 
-        int liberalCount = (getGameMode() == GameMode.EPIC) ? EPIC_NUM_LIBERAL_POLICIES : NUM_LIBERAL_POLICIES;
-        int fascistCount = (getGameMode() == GameMode.EPIC) ? EPIC_NUM_FASCIST_POLICIES : NUM_FASCIST_POLICIES;
+        int liberalCount;
+        int fascistCount;
+        if (getGameMode() == GameMode.EPIC) {
+            if (playerList != null && playerList.size() == 5) {
+                liberalCount = EPIC_5P_NUM_LIBERAL_POLICIES;
+                fascistCount = EPIC_5P_NUM_FASCIST_POLICIES;
+            } else {
+                liberalCount = EPIC_NUM_LIBERAL_POLICIES;
+                fascistCount = EPIC_NUM_FASCIST_POLICIES;
+            }
+        } else {
+            liberalCount = NUM_LIBERAL_POLICIES;
+            fascistCount = NUM_FASCIST_POLICIES;
+        }
 
         List<Policy> policies = PolicyCatalog.createDeckPolicies(liberalCount, fascistCount, random);
         for (Policy p : policies) {
@@ -861,6 +908,14 @@ public class SecretHitlerGame implements Serializable {
      * Advances the election tracker and enacts a policy by chaos if needed.
      */
     private void advanceElectionTracker() {
+        if (blueSafeguardActive) {
+            blueSafeguardActive = false;
+            lastVoteSafeguarded = true;
+            didElectionTrackerAdvance = false;
+            concludePresidentialActions();
+            return;
+        }
+        lastVoteSafeguarded = false;
         didElectionTrackerAdvance = true;
         electionTracker += 1;
         if (electionTracker == MAX_FAILED_ELECTIONS) {
@@ -1106,6 +1161,22 @@ public class SecretHitlerGame implements Serializable {
             shuffleDiscardIntoDraw();
         }
 
+        // Strategy B: Auditoría Abierta upon enacting the 2nd blue policy in EPIC mode
+        if (getGameMode() == GameMode.EPIC && !openAuditDone && board.getNumLiberalPolicies() >= 2) {
+            if (draw.getSize() < 3 && !discard.isEmpty()) {
+                shuffleDiscardIntoDraw();
+            }
+            int lookCount = Math.min(3, draw.getSize());
+            int blueCount = 0;
+            for (int i = 0; i < lookCount; i++) {
+                if (draw.peek(i).getType() == Policy.Type.LIBERAL) {
+                    blueCount++;
+                }
+            }
+            openAuditDone = true;
+            openAuditBlueCount = blueCount;
+        }
+
         if (getGameMode() == GameMode.EPIC && !midgameCrisisTriggered) {
             int totalEnacted = board.getNumLiberalPolicies() + board.getNumFascistPolicies();
             if (totalEnacted >= 4) {
@@ -1204,6 +1275,25 @@ public class SecretHitlerGame implements Serializable {
         }
         player.setSwornAlliance(alliance);
         infiltratorOathSealed = true;
+        revealedInfiltratorName = playerName;
+        revealedInfiltratorAlliance = alliance;
+
+        // Strategy A: dynamic balance compensation based on public reveal
+        if (alliance == Identity.FASCIST) {
+            // Blues are now 2 vs 3 -> add +2 blue laws to draw deck & grant 1 Salvaguarda Democrática
+            List<Policy> extraBlues = PolicyCatalog.createDeckPolicies(2, 0, random);
+            for (Policy p : extraBlues) {
+                draw.add(p);
+            }
+            draw.shuffle();
+            blueSafeguardActive = true;
+        } else if (alliance == Identity.LIBERAL) {
+            // Infiltrator is publicly exposed as Blue -> protect them with Escudo Constitucional (if none active)
+            if (protectedPlayer == null) {
+                protectedPlayer = playerName;
+            }
+        }
+
         this.lastState = this.state;
         this.state = stateAfterOath != null ? stateAfterOath : GameState.POST_LEGISLATIVE;
     }
