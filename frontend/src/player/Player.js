@@ -20,6 +20,7 @@ import portraits, {portraitsAltText} from "../assets";
 const LIBERAL = "LIBERAL";
 const FASCIST = "FASCIST";
 const HITLER = "HITLER";
+const INFILTRATOR = "INFILTRATOR";
 
 /**
  * A visual representation of a player, including their name and (optionally) their role.
@@ -41,6 +42,7 @@ class Player extends Component {
     getIcon() {
         switch (this.props.role) {
             case LIBERAL:
+            case INFILTRATOR:
                 return IconLiberal;
             case FASCIST:
                 return IconFascist;
@@ -58,16 +60,17 @@ class Player extends Component {
     capitalizeFirstOnly(text) {
         if (text === LIBERAL) return "Demócrata";
         if (text === FASCIST) return "Autoritario";
+        if (text === INFILTRATOR) return "Infiltrado";
         if (text === HITLER) return this.props.dictatorName || "El Dictador";
         return text.charAt(0).toUpperCase() + text.toLowerCase().substr(1);
     }
 
     /**
-     * Changes the className based on the role (so that liberals can have blue text coloring).
-     * @return {string} " liberal-text" if the role is LIBERAL. Otherwise, returns "".
+     * Changes the className based on the role (so that liberals and infiltrators have blue text coloring).
+     * @return {string} " liberal-text" if the role is LIBERAL or INFILTRATOR. Otherwise, returns "".
      */
     getRoleClass() {
-        if(this.props.role === LIBERAL) {
+        if (this.props.role === LIBERAL || this.props.role === INFILTRATOR) {
             return " liberal-text";
         } else {
             return "";
