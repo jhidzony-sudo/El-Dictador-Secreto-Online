@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { SendWSCommand, WSCommandType } from "../types";
 
 type InfiltratorOathPromptProps = {
@@ -10,6 +10,15 @@ export default function InfiltratorOathPrompt({
 }: InfiltratorOathPromptProps) {
   const [selected, setSelected] = useState<"LIBERAL" | "FASCIST" | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   const handleConfirm = () => {
     if (!selected || submitting) return;
@@ -18,6 +27,9 @@ export default function InfiltratorOathPrompt({
       command: WSCommandType.SWEAR_OATH,
       alliance: selected,
     });
+    timerRef.current = window.setTimeout(() => {
+      setSubmitting(false);
+    }, 4000);
   };
 
   return (

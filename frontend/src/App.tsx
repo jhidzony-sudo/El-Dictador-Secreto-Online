@@ -2422,18 +2422,13 @@ class App extends Component<{}, AppState> {
 
         case LobbyState.INFILTRATOR_OATH: {
           this.queueEventUpdate("DESTAPE DE INFILTRADO");
-          const myRole = newState.players?.[name]?.id;
-          if (!isTable && myRole === Role.INFILTRATOR) {
-            this.queueAlert(
-              <InfiltratorOathPrompt sendWSCommand={this.sendWSCommand} />
-            );
-          } else if (isTable) {
+          if (isTable) {
             this.queueStatusMessage(
               "🗝️ El Infiltrado debe destaparse: pulsa «🗝️ Destape de Infiltrado» e ingresa tu PIN."
             );
           } else {
             this.queueStatusMessage(
-              "🗝️ El Infiltrado está decidiendo su bando..."
+              "🗝️ El Infiltrado debe elegir su bando para continuar..."
             );
           }
           break;
@@ -2983,6 +2978,11 @@ class App extends Component<{}, AppState> {
         this.state.showCrisisModal
     );
 
+    const showRemoteInfiltratorOath =
+      !isTableView &&
+      gameState.state === LobbyState.INFILTRATOR_OATH &&
+      gameState.players?.[this.state.name]?.id === Role.INFILTRATOR;
+
     return (
       <div
         className="app-shell App game-page-root"
@@ -2990,9 +2990,15 @@ class App extends Component<{}, AppState> {
       >
         {this.renderTopBar()}
 
-        <CustomAlert show={this.state.showAlert}>
+        <CustomAlert show={this.state.showAlert && !showRemoteInfiltratorOath}>
           {this.state.alertContent}
         </CustomAlert>
+
+        {showRemoteInfiltratorOath && (
+          <CustomAlert show={true}>
+            <InfiltratorOathPrompt sendWSCommand={this.sendWSCommand} />
+          </CustomAlert>
+        )}
 
         <EventBar
           show={this.state.showEventBar}
