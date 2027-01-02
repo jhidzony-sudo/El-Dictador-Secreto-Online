@@ -1,67 +1,65 @@
-# Development setup for Secret Hitler Online
+# Desarrollo y ejecución local
 
-## Quick start using Docker:
-- Run everything with Docker Compose (DB + backend + frontend):
-  - `docker compose up --build`
-  - Open frontend: [http://localhost:3000](http://localhost:3000)
-  - Backend health: [http://localhost:4040/ping](http://localhost:4040/ping)
-- Alternative: only DB in Docker, run app locally:
-  - `docker compose up -d db`  (or use docker run …)
-  - `export DATABASE_URL=postgres://secret:secret@localhost:5432/secrethitler`
-  - In backend/: `./gradlew runLocal`
-  - In frontend/: `npm install && npm run devLocal`
-  - Open frontend: [http://localhost:3000](http://localhost:3000)
+## Requisitos
 
-Your setup will vary depending on if you're only making changes to the frontend, or if you're making changes to the frontend and the backend at once.
+- **Java JDK 17** *(importante: Gradle 7.4.2 no compila con Java 21)*
+- **Node.js 22** (o compatible con `react-scripts`)
+- **Opcional:** Google Cloud Firestore (para persistencia entre reinicios; si no se definen variables de entorno, el backend funciona en memoria).
 
-## Frontend Only
+---
 
-Follow these instructions if you are only making changes to the frontend. These instructions will allow you to connect to the development server rather than needing to run the instance locally.
-
-### Running frontend server
-
-Open a terminal window and run the following commands to clone the project and set up the frontend dependencies:
+## 1. Backend (`backend/`)
 
 ```bash
-git clone git@github.com:ShrimpCryptid/Secret-Hitler-Online.git
-cd Secret-Hitler-Online/frontend
+cd backend
 
-npm install
-npm run devServer
+# Ejecutar las 34 pruebas JUnit y generar el JAR ejecutable
+JAVA_HOME=/ruta/a/jdk-17 ./gradlew test jar
+
+# Artefacto generado:
+# backend/build/libs/secret-hitler-online.jar
 ```
 
-The webpage should open automatically in your browser, but is usually hosted at [localhost:3000](http://localhost:3000).
-
-## Changing frontend + backend
-
-If you're modifying the backend, you'll need to run the server locally. You'll need two terminal windows to run the frontend and backend.
-
-### Running backend server
-
-In your first terminal, clone the repo if you haven't yet. Navigate to the `backend` subdirectory, then use gradle to start the server.
+Ejecución local:
 
 ```bash
-git clone git@github.com:ShrimpCryptid/Secret-Hitler-Online.git
-cd Secret-Hitler-Online/backend
-
-./gradlew runLocal
+java -jar build/libs/secret-hitler-online.jar
 ```
 
-This will start the backend server at [`http://localhost:4040`](http://localhost:4040) by default. This will also set the server in debug-mode, so the CORS policy will not block access from the frontend.
+Por defecto escucha en el puerto `4040` (o en `PORT` si está definida la variable de entorno). Puedes comprobar salud en `GET /ping` → `OK`.
 
-**Every time you make changes to Java files, you'll need to stop and restart the development server.**
+### Variables de entorno opcionales del backend
 
-You can also run the backend-server using your preferred IDE by launching the Main-method in `ApplicationTest` found in the test directory.
+| Variable | Uso |
+| :--- | :--- |
+| `PORT` | Puerto HTTP/WebSocket (por defecto `4040`). |
+| `FIRESTORE_PROJECT_ID` | ID del proyecto de GCP para persistencia de salas (15 min). |
+| `FIRESTORE_DATABASE_ID` | Nombre de la base Firestore (si se usa una base nombrada). |
 
-### Running frontend server
+---
 
-Open another terminal at the root of the project, and run the following commands.
+## 2. Frontend (`frontend/`)
 
 ```bash
 cd frontend
-
 npm install
 npm run devLocal
 ```
 
-Note: You may need to modify `.env.local` based on the address your dev server is mounted to. By default, `.env.local` is configured to use `localhost:4040`.
+Para compilar el bundle de producción apuntando a tu propio backend:
+
+```bash
+CI=false \
+REACT_APP_SERVER_ADDRESS=tu-backend.ejemplo.com \
+REACT_APP_SERVER_ADDRESS_HTTP=https://tu-backend.ejemplo.com \
+REACT_APP_WEBSOCKET_HEADER=wss:// \
+npm run build
+```
+
+La carpeta `frontend/build/` contiene la SPA lista para servirse con cualquier servidor estático con fallback a `index.html`.
+
+---
+
+## Despliegue en Cloud Run
+
+Las salas activas viven en memoria del servidor, por lo que el backend debe desplegarse con **`--max-instances=1`**.
